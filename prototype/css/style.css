@@ -1,0 +1,1104 @@
+/* ===== Тёмный Призыв — глобальные стили ===== */
+
+:root {
+  --bg-deep: #0b0814;
+  --bg-panel: #161221;
+  --bg-panel-hi: #211a30;
+  --border-arcane: #4a3a6e;
+  --accent-violet: #8b5cf6;
+  --accent-violet-glow: #a78bfa;
+  --accent-blood: #b91c1c;
+  --accent-blood-glow: #ef4444;
+  --accent-gold: #d4af37;
+  --text-primary: #e8e3f3;
+  --text-muted: #8b829e;
+  --text-dim: #5a526e;
+  --shadow-arcane: 0 0 20px rgba(139, 92, 246, 0.35);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: 'Segoe UI', 'Roboto', sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
+
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#game-container {
+  position: relative;
+  width: 1280px;
+  height: 720px;
+  max-width: 100vw;
+  max-height: 100vh;
+  background: #000;
+  box-shadow: var(--shadow-arcane);
+}
+
+#game-container canvas {
+  display: block;
+}
+
+#hud-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* HUD-панели — общая стилистика */
+.hud-panel {
+  background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+  border: 1px solid var(--border-arcane);
+  border-radius: 6px;
+  padding: 8px 14px;
+  color: var(--text-primary);
+  font-size: 14px;
+  letter-spacing: 0.3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  pointer-events: auto;
+}
+
+.hud-panel .label {
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 2px;
+}
+
+.hud-panel .value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.hud-button {
+  background: linear-gradient(180deg, var(--accent-violet) 0%, #6d28d9 100%);
+  border: 1px solid var(--accent-violet-glow);
+  color: white;
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: 6px;
+  cursor: pointer;
+  pointer-events: auto;
+  font-size: 14px;
+  letter-spacing: 0.5px;
+  transition: filter 0.15s;
+  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.4);
+}
+
+.hud-button:hover {
+  filter: brightness(1.15);
+}
+
+.hud-button.danger {
+  background: linear-gradient(180deg, var(--accent-blood) 0%, #7f1d1d 100%);
+  border-color: var(--accent-blood-glow);
+  box-shadow: 0 2px 8px rgba(185, 28, 28, 0.4);
+}
+
+/* ===== HUD ===== */
+/* Позиционирование панелей внутри #hud-overlay (overlay сам fixed на canvas).
+   Все панели используют общий класс .hud-panel из верхней секции. */
+
+.hud-bag {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  min-width: 110px;
+}
+
+.hud-alarm {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  min-width: 160px;
+}
+
+.hud-alarm-row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.hud-alarm-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg-deep);
+  border: 1px solid var(--border-arcane);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.6);
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.hud-alarm-dot.lit {
+  background: var(--accent-blood);
+  border-color: var(--accent-blood-glow);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.8), inset 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.hud-timer {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  min-width: 130px;
+  text-align: right;
+}
+
+.hud-timer-value {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+  color: var(--text-primary);
+  transition: color 0.2s, text-shadow 0.2s;
+}
+
+.hud-timer.danger .hud-timer-value {
+  color: var(--accent-blood-glow);
+  text-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+}
+
+.hud-hints {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: var(--text-muted);
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+/* Этап 3: панель экипированного заклинания + активные таймеры */
+.hud-spell {
+  position: absolute;
+  bottom: 60px;
+  right: 16px;
+  min-width: 180px;
+  text-align: right;
+}
+
+.hud-spell-equipped {
+  font-size: 13px;
+  color: var(--accent-violet-glow, #a78bfa);
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.hud-spell-timers {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--accent-gold, #fbbf24);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-spell-timers > div {
+  line-height: 1.4;
+}
+
+.hud-hint-key {
+  color: var(--accent-violet-glow);
+  font-weight: 600;
+}
+
+.hud-hint-sep {
+  color: var(--text-dim);
+  margin: 0 4px;
+}
+
+.hud-notifications {
+  position: absolute;
+  bottom: 60px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: none;
+  max-width: 280px;
+}
+
+.hud-note {
+  background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+  border: 1px solid var(--border-arcane);
+  border-left: 3px solid var(--accent-violet);
+  border-radius: 4px;
+  padding: 6px 12px;
+  color: var(--text-primary);
+  font-size: 13px;
+  letter-spacing: 0.3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  opacity: 1;
+  transform: translateX(0);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.hud-note-fade {
+  opacity: 0;
+  transform: translateX(20px);
+}
+
+/* ===== HUD: ингредиенты, собранные этой ночью ===== */
+/* Маленькая панель в нижнем-левом углу. 6 строк (по типу) с цветным маркером,
+   short-меткой и счётчиком. Тёмный неподобран — низкая opacity; собран —
+   яркий цвет ореола. */
+
+.hud-ingredients {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  min-width: 130px;
+  padding: 6px 10px 8px;
+}
+
+.hud-ingredients-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.hud-ingredient-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  letter-spacing: 0.3px;
+  color: var(--text-dim);
+  opacity: 0.45;
+  transition: opacity 0.2s, color 0.2s;
+}
+
+.hud-ingredient-item.has {
+  color: var(--text-primary);
+  opacity: 1;
+}
+
+.hud-ingredient-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  flex: 0 0 auto;
+}
+
+.hud-ingredient-item.has .hud-ingredient-dot {
+  box-shadow: 0 0 6px currentColor, inset 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.hud-ingredient-short {
+  font-variant-numeric: tabular-nums;
+  width: 28px;
+  color: var(--text-muted);
+}
+
+.hud-ingredient-item.has .hud-ingredient-short {
+  color: var(--text-primary);
+}
+
+.hud-ingredient-count {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+  text-align: right;
+}
+
+/* Кратковременная красная вспышка фона панели (для bag-full). */
+@keyframes hud-flash-red {
+  0%   { background: linear-gradient(180deg, var(--accent-blood) 0%, #7f1d1d 100%);
+         border-color: var(--accent-blood-glow); }
+  100% { background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+         border-color: var(--border-arcane); }
+}
+
+.hud-flash-red {
+  animation: hud-flash-red 0.6s ease-out;
+}
+
+/* ===== Ritual picker — выбор типа ритуала ===== */
+.ritual-picker-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 110;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ritual-picker-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 5, 16, 0.78);
+}
+.ritual-picker-panel {
+  position: relative;
+  background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+  border: 1px solid var(--accent-violet);
+  border-radius: 10px;
+  padding: 20px 24px;
+  min-width: 460px;
+  box-shadow: 0 0 30px rgba(139, 92, 246, 0.4), 0 4px 20px rgba(0, 0, 0, 0.7);
+}
+.ritual-picker-title {
+  font-family: 'Cinzel', 'Segoe UI', serif;
+  color: var(--accent-gold);
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  margin-bottom: 14px;
+}
+.ritual-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.ritual-picker-card {
+  background: var(--bg-deep);
+  border: 1px solid var(--border-arcane);
+  border-left: 3px solid var(--accent-gold);
+  border-radius: 6px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.ritual-picker-card:hover {
+  background: var(--bg-panel-hi);
+  border-color: var(--accent-violet-glow);
+}
+.ritual-picker-card-title {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.ritual-picker-card-desc {
+  color: var(--text-muted);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.ritual-picker-card-stats {
+  color: var(--accent-gold);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ritual-picker-cancel {
+  display: block;
+  margin: 0 auto;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border-arcane);
+  border-radius: 4px;
+  padding: 6px 18px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.ritual-picker-cancel:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-violet);
+}
+
+/* ===== SpellTreeUI — модал «Стол алхимика» ===== */
+/* Полноэкранный оверлей внутри #hud-overlay. Backdrop затемняет canvas,
+   панель центрируется. Сетка 2 колонки (lab/city), карточки прокручиваются. */
+
+.spell-tree-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spell-tree-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 5, 16, 0.78);
+  backdrop-filter: blur(2px);
+}
+
+.spell-tree-panel {
+  position: relative;
+  width: min(1100px, 94%);
+  max-height: 88%;
+  background: linear-gradient(180deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+  border: 1px solid var(--accent-violet);
+  border-radius: 10px;
+  box-shadow: 0 0 40px rgba(139, 92, 246, 0.45), 0 6px 24px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.spell-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--border-arcane);
+  background: rgba(74, 58, 110, 0.25);
+}
+
+.spell-tree-title {
+  font-family: 'Cinzel', 'Segoe UI', serif;
+  font-size: 22px;
+  color: var(--accent-gold);
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.spell-tree-close {
+  background: transparent;
+  border: 1px solid var(--border-arcane);
+  color: var(--text-muted);
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
+  font-size: 16px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.spell-tree-close:hover {
+  background: var(--accent-blood);
+  color: white;
+}
+
+.spell-tree-inventory {
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--border-arcane);
+  font-size: 13px;
+  color: var(--text-primary);
+  background: rgba(11, 8, 20, 0.4);
+  line-height: 1.7;
+}
+
+.spell-tree-inv-label {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-size: 11px;
+  margin-right: 6px;
+}
+
+.spell-tree-inv-empty {
+  color: var(--text-dim);
+  font-style: italic;
+}
+
+.spell-tree-inv-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 14px;
+  white-space: nowrap;
+}
+
+.spell-tree-inv-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.spell-tree-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 16px 22px 22px;
+  overflow-y: auto;
+}
+
+.spell-tree-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.spell-tree-col-header {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border-arcane);
+}
+
+/* ----- Карточка заклинания ----- */
+.spell-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(33, 26, 48, 0.85) 0%, rgba(22, 18, 33, 0.85) 100%);
+  border: 1px solid var(--border-arcane);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spell-card.lab {
+  border-left: 3px solid var(--accent-violet);
+}
+
+.spell-card.city {
+  border-left: 3px solid var(--accent-gold);
+}
+
+.spell-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spell-card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  flex: 1;
+}
+
+.spell-card-tag {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-weight: 600;
+}
+
+.spell-card-tag.lab {
+  background: rgba(139, 92, 246, 0.22);
+  color: var(--accent-violet-glow);
+  border: 1px solid var(--accent-violet);
+}
+
+.spell-card-tag.city {
+  background: rgba(212, 175, 55, 0.18);
+  color: var(--accent-gold);
+  border: 1px solid var(--accent-gold);
+}
+
+.spell-card-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* ----- Рецепт ----- */
+.spell-recipe {
+  background: rgba(11, 8, 20, 0.5);
+  border: 1px solid var(--border-arcane);
+  border-radius: 4px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spell-recipe-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 2px;
+}
+
+.spell-recipe-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spell-recipe-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.spell-recipe-name {
+  flex: 1;
+  color: var(--text-muted);
+}
+
+.spell-recipe-amt {
+  font-weight: 600;
+}
+
+.spell-recipe-line.has .spell-recipe-amt {
+  color: #4ade80;
+}
+
+.spell-recipe-line.has .spell-recipe-name {
+  color: var(--text-primary);
+}
+
+.spell-recipe-line.lacks .spell-recipe-amt {
+  color: var(--accent-blood-glow);
+}
+
+/* ----- Бейджи статуса ----- */
+.spell-status {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 3px;
+  align-self: flex-start;
+  letter-spacing: 0.5px;
+}
+
+.spell-status.learned {
+  background: rgba(74, 222, 128, 0.18);
+  color: #4ade80;
+  border: 1px solid #4ade80;
+}
+
+.spell-status.charges {
+  background: rgba(212, 175, 55, 0.15);
+  color: var(--accent-gold);
+  border: 1px solid rgba(212, 175, 55, 0.5);
+}
+
+.spell-status-overlay {
+  background: rgba(251, 191, 36, 0.15);
+  color: #fbbf24;
+  border: 1px dashed #fbbf24;
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  text-align: center;
+  letter-spacing: 0.4px;
+}
+
+/* ----- Кнопки действий карточки ----- */
+.spell-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.spell-craft-btn,
+.spell-equip-btn {
+  flex: 1;
+  background: linear-gradient(180deg, var(--accent-violet) 0%, #6d28d9 100%);
+  border: 1px solid var(--accent-violet-glow);
+  color: white;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: filter 0.15s;
+  font-family: inherit;
+  letter-spacing: 0.4px;
+}
+
+.spell-craft-btn:hover:not([disabled]),
+.spell-equip-btn:hover:not([disabled]) {
+  filter: brightness(1.18);
+}
+
+.spell-craft-btn[disabled] {
+  background: linear-gradient(180deg, #2a223e 0%, #1a1428 100%);
+  border-color: var(--border-arcane);
+  color: var(--text-dim);
+  cursor: not-allowed;
+}
+
+.spell-equip-btn {
+  background: linear-gradient(180deg, #3a2f55 0%, #211a30 100%);
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+}
+
+.spell-equip-btn.equipped {
+  background: linear-gradient(180deg, var(--accent-gold) 0%, #a78321 100%);
+  color: var(--bg-deep);
+  border-color: #fde68a;
+  box-shadow: 0 0 8px rgba(212, 175, 55, 0.5);
+}
+
+/* ===== TutorialSystem ===== */
+/* Контекстный туториал: небольшая панель по центру экрана.
+   Backdrop полупрозрачный — игрок продолжает видеть происходящее.
+   Анимации: fade-in / fade-out 200ms. Auto-close 12 сек. */
+
+@keyframes tutorial-fade-in-kf {
+  from { opacity: 0; transform: translate(-50%, calc(-50% - 12px)); }
+  to   { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+@keyframes tutorial-fade-out-kf {
+  from { opacity: 1; transform: translate(-50%, -50%); }
+  to   { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); }
+}
+
+/* Backdrop центрируется через inset:0, без transform — отдельные keyframes
+   только по opacity, иначе translate уносит фон в левый верх. */
+@keyframes tutorial-backdrop-in-kf {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes tutorial-backdrop-out-kf {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+/* Обёртка — фиксируется поверх всего внутри #hud-overlay */
+.tutorial-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 150;
+  pointer-events: auto;
+}
+
+/* Полупрозрачный фон — НЕ блокирует весь экран (игрок видит сцену) */
+.tutorial-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 5, 16, 0.42);
+  pointer-events: none;
+}
+
+/* Центрированная панель */
+.tutorial-panel {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 520px;
+  max-height: 320px;
+  background: linear-gradient(160deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+  border: 1px solid var(--accent-violet);
+  border-top: 2px solid var(--accent-gold);
+  border-radius: 10px;
+  box-shadow:
+    0 0 32px rgba(139, 92, 246, 0.45),
+    0 0 80px rgba(139, 92, 246, 0.12),
+    0 6px 24px rgba(0, 0, 0, 0.75);
+  padding: 24px 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+/* Угловые орнаменты */
+.tutorial-corner {
+  position: absolute;
+  font-size: 10px;
+  color: var(--accent-gold);
+  opacity: 0.55;
+  line-height: 1;
+}
+.tutorial-corner-tl { top: 6px;  left: 8px;  }
+.tutorial-corner-tr { top: 6px;  right: 8px; }
+.tutorial-corner-bl { bottom: 6px; left: 8px;  }
+.tutorial-corner-br { bottom: 6px; right: 8px; }
+
+/* Заголовок — золотой, Cinzel */
+.tutorial-title {
+  font-family: 'Cinzel', 'Segoe UI', serif;
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  letter-spacing: 0.8px;
+  text-shadow: 0 0 14px rgba(212, 175, 55, 0.4);
+  line-height: 1.2;
+}
+
+/* Тело — светлый текст, чуть меньше */
+.tutorial-body {
+  font-family: 'Segoe UI', 'Roboto', sans-serif;
+  font-size: 14px;
+  color: var(--text-primary);
+  line-height: 1.65;
+  opacity: 0.92;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.tutorial-body strong {
+  color: var(--accent-violet-glow);
+  font-weight: 700;
+}
+
+/* Строка кнопок */
+.tutorial-btns {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+/* Базовая кнопка */
+.tutorial-btn {
+  font-family: 'Segoe UI', 'Roboto', sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 18px;
+  border-radius: 5px;
+  border: 1px solid var(--border-arcane);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  letter-spacing: 0.3px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.tutorial-btn:hover {
+  background: var(--bg-panel-hi);
+  color: var(--text-primary);
+  border-color: var(--accent-violet);
+}
+
+/* Основная кнопка «Понятно» — фиолетовый акцент */
+.tutorial-btn-primary {
+  background: linear-gradient(180deg, var(--accent-violet) 0%, #6d28d9 100%);
+  border-color: var(--accent-violet-glow);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(139, 92, 246, 0.45);
+}
+
+.tutorial-btn-primary:hover {
+  filter: brightness(1.14);
+  background: linear-gradient(180deg, var(--accent-violet-glow) 0%, var(--accent-violet) 100%);
+  color: #fff;
+  border-color: #c4b5fd;
+}
+
+/* Кнопка «Пропустить» — тихая */
+.tutorial-btn-skip {
+  font-size: 12px;
+  color: var(--text-dim);
+  border-color: transparent;
+  margin-left: auto;
+  padding: 8px 12px;
+}
+
+.tutorial-btn-skip:hover {
+  color: var(--accent-blood-glow);
+  border-color: var(--accent-blood);
+  background: transparent;
+}
+
+/* Анимации появления / исчезновения */
+.tutorial-fade-in .tutorial-panel {
+  animation: tutorial-fade-in-kf 0.2s ease-out forwards;
+}
+
+.tutorial-fade-in .tutorial-backdrop {
+  animation: tutorial-backdrop-in-kf 0.2s ease-out forwards;
+}
+
+.tutorial-fade-out .tutorial-panel {
+  animation: tutorial-fade-out-kf 0.2s ease-in forwards;
+}
+
+.tutorial-fade-out .tutorial-backdrop {
+  animation: tutorial-backdrop-out-kf 0.2s ease-in forwards;
+}
+
+/* ===== IntroScene — вводной экран ===== */
+/* Полноэкранный оверлей внутри #hud-overlay. Backdrop затемняет canvas.
+   Панель ~860×540px с готическим обрамлением, flex-карточки: арт слева, текст справа. */
+
+.intro-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.intro-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 5, 16, 0.92);
+  backdrop-filter: blur(3px);
+}
+
+.intro-panel {
+  position: relative;
+  width: 860px;
+  min-height: 540px;
+  background: linear-gradient(160deg, var(--bg-panel) 0%, var(--bg-panel-hi) 100%);
+  border: 1px solid var(--accent-violet);
+  border-top: 3px solid var(--accent-gold);
+  border-radius: 10px;
+  box-shadow:
+    0 0 50px rgba(139, 92, 246, 0.4),
+    0 0 100px rgba(139, 92, 246, 0.15),
+    0 8px 32px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.intro-card {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  gap: 0;
+  padding: 36px 40px 24px 36px;
+  align-items: flex-start;
+}
+
+.intro-art {
+  width: 280px;
+  height: 280px;
+  flex: 0 0 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 8, 20, 0.6);
+  border: 1px solid var(--border-arcane);
+  border-radius: 6px;
+  margin-right: 36px;
+  box-shadow: inset 0 0 24px rgba(139, 92, 246, 0.12);
+}
+
+.intro-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: 16px;
+}
+
+.intro-title {
+  font-family: 'Cinzel', 'Segoe UI', serif;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  letter-spacing: 1.5px;
+  text-shadow: 0 0 18px rgba(212, 175, 55, 0.45);
+  line-height: 1.2;
+}
+
+.intro-body {
+  font-family: 'Segoe UI', 'Roboto', sans-serif;
+  font-size: 16px;
+  color: var(--text-primary);
+  line-height: 1.75;
+  opacity: 0.92;
+  max-width: 420px;
+}
+
+.intro-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 36px 20px 36px;
+  border-top: 1px solid var(--border-arcane);
+  background: rgba(11, 8, 20, 0.35);
+}
+
+.intro-dots {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.intro-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border-arcane);
+  border: 1px solid var(--accent-violet);
+  display: inline-block;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+
+.intro-dot-active {
+  background: var(--accent-violet);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.8);
+}
+
+.intro-buttons {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.intro-btn {
+  font-family: 'Segoe UI', 'Roboto', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 22px;
+  border-radius: 6px;
+  border: 1px solid var(--border-arcane);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  letter-spacing: 0.4px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.intro-btn:hover {
+  background: var(--bg-panel-hi);
+  color: var(--text-primary);
+  border-color: var(--accent-violet);
+}
+
+.intro-btn-primary {
+  background: linear-gradient(180deg, var(--accent-violet) 0%, #6d28d9 100%);
+  border-color: var(--accent-violet-glow);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(139, 92, 246, 0.45);
+}
+
+.intro-btn-primary:hover {
+  background: linear-gradient(180deg, var(--accent-violet-glow) 0%, var(--accent-violet) 100%);
+  color: #fff;
+  border-color: #c4b5fd;
+  filter: brightness(1.12);
+}
+
+.intro-btn-skip {
+  font-size: 13px;
+  color: var(--text-dim);
+  border-color: transparent;
+  padding: 9px 14px;
+}
+
+.intro-btn-skip:hover {
+  color: var(--text-muted);
+  border-color: var(--border-arcane);
+  background: transparent;
+}

@@ -1,0 +1,20 @@
+# Concept art (большие PNG, не нужны в репо)
+Concept Art/
+
+# OS junk
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*~
+
+# Logs
+*.log
+npm-debug.log*
+
+# Node (на случай если появится package.json)
+node_modules/
