@@ -26,6 +26,7 @@ export class CaptureSystem {
     this.isCasting = false;
     this.target = null;            // Citizen, которого ловим
     this.elapsed = 0;              // ms, накопленное время каста
+    this._nearTarget = null;
 
     // ----- Прогресс-бар над волшебником (мировые координаты) -----
     // Создаётся один раз и переиспользуется. Свой Graphics, чтобы не лезть
@@ -82,6 +83,7 @@ export class CaptureSystem {
     const pressedCancel = Just(this._keys.escape);
 
     if (this.isCasting) {
+      this._setNearTarget(null);
       // Игрок отменяет вручную.
       if (pressedCancel) {
         this._interrupt('cancelled');
@@ -92,7 +94,14 @@ export class CaptureSystem {
       this.elapsed += delta;
 
       // Любой страж в зоне видимости — прерывание.
-      if (this._isWizardSeenByAnyGuard()) {
+      const detectingGuard = this._findDetectingGuard();
+      if (detectingGuard) {
+        this.scene.events.emit('capture-spotted', {
+          source: 'guard',
+          x: detectingGuard.x,
+          y: detectingGuard.y,
+          guard: detectingGuard,
+        });
         this._interrupt('detected');
         return;
       }
@@ -109,6 +118,7 @@ export class CaptureSystem {
     }
 
     // ----- Не в касте: ждём команду на старт -----
+    this._setNearTarget(this._findClosestValidCitizen(this.scene.entities.wizard));
     if (pressedCast) {
       this._tryStartCast();
     }
@@ -141,6 +151,7 @@ export class CaptureSystem {
     this.isCasting = true;
     this.target = target;
     this.elapsed = 0;
+    this._setNearTarget(null);
 
     wizard.setCastingMode(true);
     target.setCharmed(true);
@@ -200,8 +211,7 @@ export class CaptureSystem {
 
   // ===== Поиск ближайшей валидной цели =====
   _findClosestValidCitizen(wizard) {
-    const radius = GAME_CONFIG.capture.castRadius;
-    const radiusSq = radius * radius;
+    if (!wizard) return null;
 
     let best = null;
     let bestDistSq = Infinity;
@@ -216,7 +226,7 @@ export class CaptureSystem {
       const dy = c.y - wizard.y;
       const dSq = dx * dx + dy * dy;
 
-      if (dSq <= radiusSq && dSq < bestDistSq) {
+      if (this._interactionBoundsTouch(wizard, c) && dSq < bestDistSq) {
         bestDistSq = dSq;
         best = c;
       }
@@ -224,17 +234,43 @@ export class CaptureSystem {
     return best;
   }
 
+  _interactionBoundsTouch(wizard, citizen) {
+    if (typeof wizard.getInteractionBounds === 'function'
+        && typeof citizen.getInteractionBounds === 'function') {
+      const gap = GAME_CONFIG.capture.castGap || 0;
+      return Phaser.Geom.Intersects.RectangleToRectangle(
+        wizard.getInteractionBounds(gap),
+        citizen.getInteractionBounds(0),
+      );
+    }
+    const dx = citizen.x - wizard.x;
+    const dy = citizen.y - wizard.y;
+    const radius = GAME_CONFIG.capture.castRadius;
+    return dx * dx + dy * dy <= radius * radius;
+  }
+
+  _setNearTarget(target) {
+    if (target === this._nearTarget) return;
+    if (this._nearTarget && typeof this._nearTarget.setCastProximity === 'function') {
+      this._nearTarget.setCastProximity(false);
+    }
+    this._nearTarget = target;
+    if (target && typeof target.setCastProximity === 'function') {
+      target.setCastProximity(true);
+    }
+  }
+
   // ===== Проверка: видит ли ХОТЯ БЫ один страж волшебника? =====
-  _isWizardSeenByAnyGuard() {
+  _findDetectingGuard() {
     const guards = this.scene.entities.guards.getChildren();
     for (let i = 0; i < guards.length; i++) {
       const g = guards[i];
       // Используем публичный метод-обёртку — без дублирования геометрии.
       if (g && typeof g.canSeeWizardForSpell === 'function' && g.canSeeWizardForSpell()) {
-        return true;
+        return g;
       }
     }
-    return false;
+    return null;
   }
 
   // ===== Рисование прогресс-бара =====

@@ -19,59 +19,101 @@ export class Altar extends Phaser.GameObjects.Container {
     this.scene = scene;
     const pos = scene.altarPosition; // { x, y, w, h }
     this._pos = pos;
+    this._lastVersion = null;
+    this._isReady = false;
+
+    if (pos.useGoddessEssence) {
+      this._buildGoddessEssence(scene, pos);
+      this.setDepth(2);
+      this._refresh();
+      return;
+    }
 
     // Геометрия бара — вертикальный «сосуд» под декоративным кругом.
     // Важно: бар + текст + кнопка призыва должны умещаться внутри
-    // нижней зоны algar (до y = pos.y + pos.h/2 ~= 575). Раньше при
-    // pos.h≈570 кнопка вылетала за нижний край canvas (y≈789).
-    const barW = 36;
-    const barX = pos.x - barW / 2;
-    // Декоративный круг был нарисован на (pos.x, pos.y - 40) c r=70.
-    // Нижняя кромка круга ≈ pos.y + 30. Стартуем бар чуть ниже.
-    const barY = pos.y + 40;
-    // Резервируем место снизу под кнопку (~70px) и счётчик (~20px сверху).
-    // Нижняя граница зоны алтаря = pos.y + pos.h / 2 (мы храним pos.y,h
-    // от центра, поэтому используем pos.y + pos.h / 2 - 80 как лимит).
-    const bottomLimit = pos.y + pos.h / 2 - 80;
+    // нижней зоны altar.
+    const tubeX = pos.tubeX || pos.x;
+    const barW = pos.tubeBarW || 26;
+    const barX = tubeX - barW / 2;
+    const barY = pos.tubeTop || (pos.y + 40);
+    const bottomLimit = pos.tubeBottom || (pos.y + pos.h / 2 - 80);
     const barH = Math.max(120, bottomLimit - barY);
 
     this._barRect = { x: barX, y: barY, w: barW, h: barH };
 
-    // ----- Графика бара -----
+    // ----- Стеклянная колба-сосуд -----
+    const tubeW = pos.tubeW || (barW * 1.8);
+    const tubeH = barH;
+    this._tubeBg = scene.add.image(tubeX, barY + barH / 2, 'essence_tube_empty')
+      .setOrigin(0.5)
+      .setDisplaySize(tubeW, tubeH);
+    this.add(this._tubeBg);
+
+    // Заполнение фиолетовой эссенцией: показываем asset_27 целиком и
+    // обрезаем его геометрической маской снизу-вверх. setCrop был бы проще,
+    // но при origin(0.5,1) визуально «прыгает» из-за расхождения якоря и
+    // обрезанной области. Маска работает предсказуемо во всех версиях Phaser 3.
+    const fillW = tubeW * 0.78;
+    const fillH = tubeH * 0.92;
+    const fillBottomY = barY + barH / 2 + tubeH / 2 - 4;
+    this._fillBottomY = fillBottomY;
+    this._fillW = fillW;
+    this._fillH = fillH;
+
+    this._tubeFill = scene.add.image(tubeX, fillBottomY, 'essence_tube_full')
+      .setOrigin(0.5, 1)
+      .setDisplaySize(fillW, fillH);
+    this.add(this._tubeFill);
+
+    // Маска для прогрессивной заливки (Graphics, не добавляется в контейнер —
+    // используется только как геометрический источник для маски).
+    this._tubeMaskGfx = scene.make.graphics({ add: false });
+    this._tubeFill.setMask(this._tubeMaskGfx.createGeometryMask());
+
+    // ----- Графика бара (тонкая обводка/свечение поверх стекла) -----
     this._barGfx = scene.add.graphics();
     this.add(this._barGfx);
 
     // ----- Текст «X / Y» сверху от бара -----
-    this._counterText = scene.add.text(pos.x, barY - 20, '', {
+    this._counterText = scene.add.text(tubeX, barY - 18, '', {
       fontFamily: 'Consolas, "Courier New", monospace',
-      fontSize: '15px',
+      fontSize: '14px',
       color: '#fbbf24',
       fontStyle: 'bold',
     }).setOrigin(0.5, 1);
     this.add(this._counterText);
 
-    // ----- Кнопка призыва под баром -----
-    const btnY = barY + barH + 24;
-    this._summonBtn = scene.add.text(pos.x, btnY, '🜍 ПРОВЕСТИ РИТУАЛ\nПРИЗЫВА', {
+    // ----- Кнопка призыва под баром: плашка + текст -----
+    const btnX = pos.buttonX || pos.x;
+    const btnY = pos.buttonY || (barY + barH + 24);
+    const btnW = pos.buttonW || 220;
+    const btnH = pos.buttonH || 64;
+    this._summonBtnSprite = scene.add.image(btnX, btnY + btnH / 2, 'btn_dark')
+      .setOrigin(0.5)
+      .setDisplaySize(btnW, btnH);
+    this.add(this._summonBtnSprite);
+
+    this._summonBtn = scene.add.text(btnX, btnY + btnH / 2, '🜍 ПРОВЕСТИ\nРИТУАЛ ПРИЗЫВА', {
       fontFamily: 'Cinzel, Segoe UI, serif',
       fontSize: '14px',
       color: '#5a526e',
-      backgroundColor: '#1a1428',
       align: 'center',
-      padding: { x: 14, y: 12 },
-    }).setOrigin(0.5, 0);
+      padding: { x: 8, y: 4 },
+    }).setOrigin(0.5);
     this.add(this._summonBtn);
 
-    // Сразу делаем кнопку interactive, чтобы on(...)-обработчики были
-    // привязаны к hit-area. _refresh() ниже сразу же снимет интерактивность,
-    // если эссенции недостаточно — но к моменту готовности всё уже подвешено.
+    // Делаем интерактивным саму плашку (sprite) — больше hit-area.
+    this._summonBtnSprite.setInteractive({ useHandCursor: true });
+    this._summonBtnSprite.on('pointerover', () => {
+      if (this._isReady) this._summonBtnSprite.setTint(0xfff0a0);
+    });
+    this._summonBtnSprite.on('pointerout', () => {
+      if (this._isReady) this._summonBtnSprite.clearTint();
+    });
+    this._summonBtnSprite.on('pointerdown', () => this._onSummonClick());
+
+    // Дублируем клик с текста, чтобы не было «мертвых» зон над буквами.
     this._summonBtn.setInteractive({ useHandCursor: true });
-    this._summonBtn.on('pointerover', () => {
-      if (this._isReady) this._summonBtn.setBackgroundColor('#fbbf24');
-    });
-    this._summonBtn.on('pointerout', () => {
-      if (this._isReady) this._summonBtn.setBackgroundColor('#d4af37');
-    });
     this._summonBtn.on('pointerdown', () => this._onSummonClick());
 
     // Кэш для ленивой перерисовки
@@ -81,6 +123,23 @@ export class Altar extends Phaser.GameObjects.Container {
     this.setDepth(2);
 
     this._refresh();
+  }
+
+  _buildGoddessEssence(scene, pos) {
+    this._mode = 'goddess';
+
+    this._goddessLines = scene.add.image(pos.goddessX, pos.goddessY, 'summon_goddess_lines')
+      .setOrigin(0.5)
+      .setDisplaySize(pos.goddessW, pos.goddessH);
+    this.add(this._goddessLines);
+
+    this._goddessMaskGfx = scene.make.graphics({ add: false });
+    this._goddessLines.setMask(this._goddessMaskGfx.createGeometryMask());
+
+    this._summonHitZone = scene.add.zone(pos.goddessX, pos.goddessY, pos.goddessW, pos.goddessH)
+      .setOrigin(0.5);
+    this.add(this._summonHitZone);
+    this._summonHitZone.on('pointerdown', () => this._onSummonClick());
   }
 
   // ===== Главный апдейт (вызывается из TowerScene.update) =====
@@ -95,6 +154,36 @@ export class Altar extends Phaser.GameObjects.Container {
 
   // ===== Перерисовка бара + кнопки =====
   _refresh() {
+    if (this._mode === 'goddess') {
+      const ess = Math.floor(gameState.essence);
+      const goal = gameState.essenceGoal;
+      const frac = Math.max(0, Math.min(1, ess / goal));
+      const ready = gameState.isVictoryReady();
+      this._isReady = ready;
+
+      const m = this._goddessMaskGfx;
+      m.clear();
+      if (frac > 0) {
+        const visibleH = this._pos.goddessH * frac;
+        const topY = this._pos.goddessY + this._pos.goddessH / 2 - visibleH;
+        m.fillStyle(0xffffff, 1);
+        m.fillRect(
+          this._pos.goddessX - this._pos.goddessW / 2,
+          topY,
+          this._pos.goddessW,
+          visibleH,
+        );
+      }
+      this._goddessLines.setVisible(frac > 0);
+
+      if (ready) {
+        this._summonHitZone.setInteractive({ useHandCursor: true });
+      } else {
+        this._summonHitZone.disableInteractive();
+      }
+      return;
+    }
+
     const { x, y, w, h } = this._barRect;
     const ess = Math.floor(gameState.essence);
     const goal = gameState.essenceGoal;
@@ -102,40 +191,51 @@ export class Altar extends Phaser.GameObjects.Container {
     const ready = gameState.isVictoryReady();
     this._isReady = ready;
 
-    // ----- Бар -----
+    // ----- Заполнение колбы фиолетовой эссенцией (через geometry mask) -----
+    if (this._tubeFill && this._tubeMaskGfx) {
+      const m = this._tubeMaskGfx;
+      m.clear();
+      if (frac > 0) {
+        const visibleH = this._fillH * frac;
+        const topY = this._fillBottomY - visibleH;
+        m.fillStyle(0xffffff, 1);
+        const tubeX = this._pos.tubeX || this._pos.x;
+        m.fillRect(tubeX - this._fillW / 2, topY, this._fillW, visibleH);
+      }
+      this._tubeFill.setVisible(frac > 0);
+    }
+
+    // ----- Свечение поверх стекла -----
     const g = this._barGfx;
     g.clear();
-    // Подложка
-    g.fillStyle(0x111018, 1);
-    g.fillRect(x, y, w, h);
-    // Заполнение снизу вверх
-    if (frac > 0) {
-      const fillH = h * frac;
-      g.fillStyle(GAME_CONFIG.labColors.altarBar, 1);
-      g.fillRect(x, y + (h - fillH), w, fillH);
-    }
-    // Рамка
-    g.lineStyle(2, GAME_CONFIG.labColors.altar, ready ? 1 : 0.6);
-    g.strokeRect(x, y, w, h);
-
-    // Доп. свечение, когда готов
     if (ready) {
-      g.lineStyle(1, GAME_CONFIG.labColors.ritualGlow, 0.5);
-      g.strokeRect(x - 3, y - 3, w + 6, h + 6);
+      // Большое золотое сияние по периметру колбы — алтарь готов!
+      g.lineStyle(2, GAME_CONFIG.labColors.ritualGlow, 0.75);
+      g.strokeRoundedRect(x - 8, y - 4, w + 16, h + 8, 6);
+      g.lineStyle(1, GAME_CONFIG.labColors.ritualGlow, 0.35);
+      g.strokeRoundedRect(x - 12, y - 8, w + 24, h + 16, 8);
+    } else {
+      // Лёгкая фиолетовая обводка
+      g.lineStyle(1, GAME_CONFIG.labColors.altar, 0.35);
+      g.strokeRoundedRect(x - 4, y - 2, w + 8, h + 4, 4);
     }
 
     // ----- Счётчик -----
     this._counterText.setText(ess + ' / ' + goal);
     this._counterText.setColor(ready ? '#fbbf24' : '#a78bfa');
 
-    // ----- Кнопка -----
+    // ----- Кнопка призыва -----
     if (ready) {
-      this._summonBtn.setBackgroundColor('#d4af37');
+      this._summonBtnSprite.setTexture('btn_gold');
+      this._summonBtnSprite.clearTint();
       this._summonBtn.setColor('#1a1428');
+      this._summonBtnSprite.setInteractive({ useHandCursor: true });
       this._summonBtn.setInteractive({ useHandCursor: true });
     } else {
-      this._summonBtn.setBackgroundColor('#1a1428');
+      this._summonBtnSprite.setTexture('btn_dark');
+      this._summonBtnSprite.clearTint();
       this._summonBtn.setColor('#5a526e');
+      this._summonBtnSprite.disableInteractive();
       this._summonBtn.disableInteractive();
     }
   }

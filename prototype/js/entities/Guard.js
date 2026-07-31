@@ -2,8 +2,8 @@
 // Патрулирует заданный маршрут, видит волшебника в конусе зрения,
 // преследует и пытается схватить. При успехе бросает событие 'wizard-caught'.
 //
-// Визуал — программерская графика (квадрат + обводка + подпись + конус зрения),
-// сам страж собран в Phaser.Container, а конус зрения рисуется отдельным
+// Визуал — четырёхнаправленные спрайтовые циклы ходьбы, погони и атаки.
+// Сам страж собран в Phaser.Container, а конус зрения рисуется отдельным
 // Graphics-объектом в МИРОВЫХ координатах (направление конуса не зависит
 // от поворота контейнера и проще пересчитывается каждый кадр).
 //
@@ -22,8 +22,10 @@
 import { GAME_CONFIG } from '../config.js';
 import { gameState } from '../gameState.js';
 
+const ENEMY_DISPLAY_SIZE = 112;
+
 export class Guard extends Phaser.GameObjects.Container {
-  constructor(scene, waypoints, cfg = GAME_CONFIG.guard) {
+  constructor(scene, waypoints, cfg = GAME_CONFIG.guard, patrolConstraint = null) {
     // Стартуем в первой точке маршрута.
     const start = waypoints[0];
     super(scene, start.x, start.y);
@@ -39,6 +41,7 @@ export class Guard extends Phaser.GameObjects.Container {
     // ----- Маршрут -----
     this._waypoints = waypoints.slice();
     this._wpIndex = 0;
+    this._patrolConstraint = patrolConstraint;
 
     // ----- Состояние FSM -----
     this.state = 'patrol';
@@ -46,6 +49,16 @@ export class Guard extends Phaser.GameObjects.Container {
     this._pauseUntil = 0;               // ms (scene time)
     this._captureElapsed = 0;           // ms, набранное время захвата
     this._lostSightSince = 0;           // ms времени, когда последний раз видели цель
+    this._alertUntil = 0;                // общая тревога от свидетеля
+    this._navPath = [];
+    this._navIndex = 0;
+    this._navGoal = null;
+    this._navRefreshAt = 0;
+    this._lastProgressPos = { x: start.x, y: start.y };
+    this._progressCheckAt = 0;
+    this._lastNonAlleyPos = { x: start.x, y: start.y };
+    this._direction = 'front';
+    this._visualState = null;
 
     // ----- Множитель скорости от AlarmManager (level effects) -----
     // Используется в _updatePatrol/_updateChase/_updateReturning при выставлении
@@ -75,27 +88,23 @@ export class Guard extends Phaser.GameObjects.Container {
     /** @type {Phaser.Physics.Arcade.Body} */
     const body = this.body;
     body.setSize(side, side);
-    body.setOffset(-r, -r);             // совпасть с визуалом квадрата
+    body.setOffset(0, -r);              // по X центрирован, по Y расположен над точкой ног
     body.setCollideWorldBounds(true);
   }
 
-  // ===== Визуал по умолчанию (Guard: красный квадрат с белой обводкой) =====
-  // Подклассы (Priest/Mage) переопределяют этот метод, не трогая физику.
-  _buildVisual(scene, r, side) {
-    this._body = scene.add.graphics();
-    this._body.fillStyle(GAME_CONFIG.colors.guard, 1);
-    this._body.fillRect(-r, -r, side, side);
-    this._body.lineStyle(2, 0xffffff, 1);
-    this._body.strokeRect(-r, -r, side, side);
-    this.add(this._body);
+  // ===== Визуал Guard/Priest =====
+  // Mage по-прежнему переопределяет этот метод своей программерской графикой.
+  _buildVisual(scene) {
+    const prefix = this._animationPrefix();
+    this._sprite = scene.add.sprite(0, 0, `${prefix}-front-walking`, 0);
+    this._sprite.setOrigin(0.5, 0.82);
+    this._sprite.setDisplaySize(ENEMY_DISPLAY_SIZE, ENEMY_DISPLAY_SIZE);
+    this.add(this._sprite);
+    this._playVisualState('walking');
+  }
 
-    // ----- Подпись «Guard» под квадратом -----
-    this._label = scene.add.text(0, r + 6, 'Guard', {
-      fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '11px',
-      color: '#fca5a5',
-    }).setOrigin(0.5, 0);
-    this.add(this._label);
+  _animationPrefix() {
+    return 'guard';
   }
 
   // ===== Главный апдейт (вызывается из CityScene.update) =====
@@ -104,6 +113,14 @@ export class Guard extends Phaser.GameObjects.Container {
     const body = this.body;
     if (!body) return;
 
+    this._restoreIfInsideAlley(body);
+    const wizard = this.scene.entities?.wizard;
+    if ((this.state === 'chase' || this.state === 'capturing')
+        && wizard && this._isPosInAlley(wizard.x, wizard.y)) {
+      body.setVelocity(0, 0);
+      this._enterReturning();
+    }
+
     // ----- Диспетчер состояний -----
     switch (this.state) {
       case 'patrol':    this._updatePatrol(time, body); break;
@@ -111,6 +128,10 @@ export class Guard extends Phaser.GameObjects.Container {
       case 'capturing': this._updateCapturing(time, delta, body); break;
       case 'returning': this._updateReturning(time, body); break;
     }
+
+    this._stopBeforeAlley(delta, body);
+    this._recoverIfStuck(time, body);
+    this._syncAnimation(body);
 
     // ----- Конус зрения — каждый кадр заново -----
     this._drawVisionCone();
@@ -153,19 +174,16 @@ export class Guard extends Phaser.GameObjects.Container {
 
     // Прибыли в текущую точку — пауза, переход к следующей.
     if (dist < 8) {
-      body.setVelocity(0, 0);
-      this._pauseUntil = time + 600;
       this._wpIndex = (this._wpIndex + 1) % this._waypoints.length;
+      this._navPath = [];
+      this._navIndex = 0;
+      this._navRefreshAt = 0;
       return;
     }
 
     // Идём к точке.
     const speed = this._cfg.speedPatrol * this._speedMul;
-    const inv = 1 / dist;
-    const nx = dx * inv;
-    const ny = dy * inv;
-    body.setVelocity(nx * speed, ny * speed);
-    this.facing = { x: nx, y: ny };
+    this._moveToward(wp.x, wp.y, speed, body, time);
 
     // Каждый тик — проверка зрения.
     if (this._canSeeWizard()) this._enterChase();
@@ -177,6 +195,31 @@ export class Guard extends Phaser.GameObjects.Container {
   _isPosInAlley(x, y) {
     const scene = this.scene;
     return !!(scene && typeof scene.isInAlley === 'function' && scene.isInAlley(x, y));
+  }
+
+  _restoreIfInsideAlley(body) {
+    if (this._isPosInAlley(this.x, this.y)) {
+      body.reset(this._lastNonAlleyPos.x, this._lastNonAlleyPos.y);
+      body.setVelocity(0, 0);
+      this.state = 'returning';
+      return;
+    }
+    this._lastNonAlleyPos = { x: this.x, y: this.y };
+  }
+
+  _stopBeforeAlley(delta, body) {
+    const dt = Math.max(0.016, delta / 1000);
+    const nextX = this.x + body.velocity.x * dt;
+    const nextY = this.y + body.velocity.y * dt;
+    if (!this._isPosInAlley(nextX, nextY)) return;
+
+    body.setVelocity(0, 0);
+    if (this.state === 'patrol' || this.state === 'returning') {
+      this._advanceWaypointSkippingAlleys();
+    } else if (this.state === 'chase') {
+      // У входа в переулок враг теряет цель и возвращается к маршруту.
+      this._enterReturning();
+    }
   }
 
   // Waypoint по индексу — в переулке?
@@ -230,25 +273,18 @@ export class Guard extends Phaser.GameObjects.Container {
 
     // Двигаемся к волшебнику.
     const speed = this._cfg.speedChase * this._speedMul;
-    if (dist > 0) {
-      const inv = 1 / dist;
-      const nx = dx * inv;
-      const ny = dy * inv;
-      body.setVelocity(nx * speed, ny * speed);
-      this.facing = { x: nx, y: ny };
-    } else {
-      body.setVelocity(0, 0);
-    }
+    this._moveToward(wizard.x, wizard.y, speed, body, time);
 
     // Потеря из вида: если не видим — копим таймер «забивания».
     // ВАЖНО: если волшебник крадётся (sneak), стражник теряет его быстро,
     // даже если расстояние небольшое — иначе sneak бесполезен в chase.
     const seen = this._canSeeWizard();
+    const respondingToAlert = time < this._alertUntil;
     const visionRange = this._cfg.visionRange;
     const wizardSneaking = wizard.movementMode === 'sneak';
     if (seen) {
       this._lostSightSince = 0;
-    } else {
+    } else if (!respondingToAlert) {
       // sneak — терять цель сразу при выходе из конуса/range; в обычном
       // случае — только если очень далеко (старая логика).
       const shouldStartLoss = wizardSneaking || (dist > visionRange * 1.4);
@@ -303,18 +339,16 @@ export class Guard extends Phaser.GameObjects.Container {
 
     // Вернулись — продолжаем патруль.
     if (dist < 8) {
-      body.setVelocity(0, 0);
-      this._pauseUntil = time + 600;
       this.state = 'patrol';
+      this._wpIndex = (this._wpIndex + 1) % this._waypoints.length;
+      this._navPath = [];
+      this._navIndex = 0;
+      this._navRefreshAt = 0;
       return;
     }
 
     const speed = this._cfg.speedPatrol * this._speedMul;
-    const inv = 1 / dist;
-    const nx = dx * inv;
-    const ny = dy * inv;
-    body.setVelocity(nx * speed, ny * speed);
-    this.facing = { x: nx, y: ny };
+    this._moveToward(wp.x, wp.y, speed, body, time);
 
     // По дороге назад тоже зыркаем по сторонам — вдруг снова заметим.
     if (this._canSeeWizard()) this._enterChase();
@@ -325,6 +359,83 @@ export class Guard extends Phaser.GameObjects.Container {
   _enterChase() {
     this.state = 'chase';
     this._lostSightSince = 0;
+  }
+
+  alertToWizard() {
+    this._alertUntil = this.scene.time.now + 12000;
+    this._navPath = [];
+    this._navIndex = 0;
+    this._navGoal = null;
+    this._enterChase();
+  }
+
+  _moveToward(targetX, targetY, speed, body, time) {
+    const goalChanged = !this._navGoal
+      || Phaser.Math.Distance.Between(targetX, targetY, this._navGoal.x, this._navGoal.y) > 28;
+    let waypoint = this._navPath[this._navIndex];
+    if (waypoint && Phaser.Math.Distance.Between(this.x, this.y, waypoint.x, waypoint.y) < 14) {
+      this._navIndex++;
+      waypoint = this._navPath[this._navIndex];
+    }
+    if (goalChanged || !waypoint || time >= this._navRefreshAt) {
+      this._navGoal = { x: targetX, y: targetY };
+      const pointAllowed = this.state === 'patrol' || this.state === 'returning'
+        ? this._patrolConstraint
+        : null;
+      this._navPath = typeof this.scene.findNavigationPath === 'function'
+        ? this.scene.findNavigationPath(
+          this.x, this.y, targetX, targetY, this._radius + 4, true, pointAllowed,
+        )
+        : [{ x: targetX, y: targetY }];
+      if (!this._navPath.length && typeof this.scene.findSafeRoamStep === 'function') {
+        const step = this.scene.findSafeRoamStep(
+          this.x, this.y, this._radius + 3, true, pointAllowed,
+        );
+        if (step) this._navPath = [step];
+      }
+      this._navIndex = 0;
+      waypoint = this._navPath[0];
+      this._navRefreshAt = time + (this.state === 'chase' ? 700 : 1400);
+    }
+    const p = waypoint;
+    if (!p) {
+      body.setVelocity(0, 0);
+      this._navRefreshAt = 0;
+      return;
+    }
+    const dx = p.x - this.x;
+    const dy = p.y - this.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.001) {
+      body.setVelocity(0, 0);
+      return;
+    }
+    const nx = dx / dist;
+    const ny = dy / dist;
+    body.setVelocity(nx * speed, ny * speed);
+    this.facing = { x: nx, y: ny };
+  }
+
+  _recoverIfStuck(time, body) {
+    if (this.state === 'capturing' || time < this._pauseUntil) {
+      this._progressCheckAt = time + 650;
+      this._lastProgressPos = { x: this.x, y: this.y };
+      return;
+    }
+    if (time < this._progressCheckAt) return;
+    const moved = Phaser.Math.Distance.Between(
+      this.x, this.y, this._lastProgressPos.x, this._lastProgressPos.y,
+    );
+    this._lastProgressPos = { x: this.x, y: this.y };
+    this._progressCheckAt = time + 650;
+    if (moved < 5) {
+      this._navPath = [];
+      this._navIndex = 0;
+      this._navRefreshAt = 0;
+      if (this.state === 'patrol' || this.state === 'returning') {
+        this._advanceWaypointSkippingAlleys();
+      }
+    }
   }
 
   _enterCapturing(body) {
@@ -396,7 +507,8 @@ export class Guard extends Phaser.GameObjects.Container {
     if (this._ignoresWalking()) {
       const wz = this.scene.entities.wizard;
       const lvl = gameState.alarmLevel || 0;
-      if (wz && wz.movementMode === 'walk' && lvl < 3) {
+      if (wz && wz.movementMode === 'walk' && lvl < 3
+          && !this.scene._wizardIsCasting) {
         return false;
       }
     }
@@ -422,9 +534,10 @@ export class Guard extends Phaser.GameObjects.Container {
     // Базовая дальность.
     let range = this._cfg.visionRange;
 
-    // В переулке — дальность вдвое.
+    // Тёмный переулок — полноценное укрытие. Враг не входит туда и не видит
+    // находящуюся внутри цель даже через открытый вход.
     if (this.scene.isInAlley && this.scene.isInAlley(target.x, target.y)) {
-      range *= 0.5;
+      return false;
     }
 
     // Крадущийся волшебник — модификатор зависит от типа врага
@@ -450,6 +563,11 @@ export class Guard extends Phaser.GameObjects.Container {
     const halfAngle = this._cfg.visionAngle * 0.5;
     if (Math.abs(diff) > halfAngle) return false;
 
+    if (this.scene.hasLineOfSight &&
+        !this.scene.hasLineOfSight(this.x, this.y, target.x, target.y)) {
+      return false;
+    }
+
     return true;
   }
 
@@ -468,6 +586,51 @@ export class Guard extends Phaser.GameObjects.Container {
     return true;
   }
 
+  // ===== Спрайтовая анимация =====
+
+  _syncAnimation(body) {
+    if (!this._sprite) return;
+
+    const moving = Math.abs(body.velocity.x) > 0.01
+      || Math.abs(body.velocity.y) > 0.01;
+    this._direction = this._directionFromFacing();
+
+    if (this.state === 'capturing') {
+      this._playVisualState('attacking');
+      return;
+    }
+
+    if (!moving) {
+      this._visualState = null;
+      this._sprite.anims.stop();
+      return;
+    }
+
+    this._playVisualState(this.state === 'chase' ? 'running' : 'walking');
+  }
+
+  _playVisualState(state) {
+    if (!this._sprite) return;
+    const key = `${this._animationPrefix()}-${this._direction}-${state}`;
+    if (this._visualState === key && this._sprite.anims.isPlaying) return;
+    this._visualState = key;
+    this._sprite.play(key, true);
+  }
+
+  _directionFromFacing() {
+    const x = this.facing.x;
+    const y = this.facing.y;
+    const absX = Math.abs(x);
+    const absY = Math.abs(y);
+
+    if (absX > absY) return x < 0 ? 'left' : 'right';
+    if (absY > absX) return y < 0 ? 'back' : 'front';
+    if (this._direction === 'left' || this._direction === 'right') {
+      return x < 0 ? 'left' : 'right';
+    }
+    return y < 0 ? 'back' : 'front';
+  }
+
   // Цвет конуса зрения. Подклассы возвращают свой цвет из GAME_CONFIG.colors.
   _visionConeColor() {
     return GAME_CONFIG.colors.guardVisionCone;
@@ -484,13 +647,17 @@ export class Guard extends Phaser.GameObjects.Container {
     const halfAngle = this._cfg.visionAngle * 0.5;
     const facingAngle = Math.atan2(this.facing.y, this.facing.x);
 
-    // Сектор круга: вершина в центре стража, ~12 сегментов по дуге.
-    const segments = 12;
+    // Каждый луч обрезается ближайшей стеной. Благодаря этому визуальный
+    // сектор и фактическая проверка зрения используют одну геометрию.
+    const segments = 36;
     const points = [this.x, this.y];
     for (let i = 0; i <= segments; i++) {
       const a = facingAngle - halfAngle + (2 * halfAngle) * (i / segments);
-      points.push(this.x + Math.cos(a) * range);
-      points.push(this.y + Math.sin(a) * range);
+      const rayRange = this.scene.getRaycastDistance
+        ? this.scene.getRaycastDistance(this.x, this.y, a, range)
+        : range;
+      points.push(this.x + Math.cos(a) * rayRange);
+      points.push(this.y + Math.sin(a) * rayRange);
     }
 
     g.fillStyle(this._visionConeColor(), 0.18);
@@ -507,10 +674,10 @@ export class Guard extends Phaser.GameObjects.Container {
 // ===== Утилита: расставить N стражей по маршрутам =====
 // patrols — массив маршрутов: [ [{x,y},{x,y},...], [{x,y},...], ... ]
 // Возвращает массив созданных Guard.
-export function spawnGuards(scene, patrols) {
+export function spawnGuards(scene, patrols, patrolConstraints = []) {
   const created = [];
   for (let i = 0; i < patrols.length; i++) {
-    const guard = new Guard(scene, patrols[i]);
+    const guard = new Guard(scene, patrols[i], GAME_CONFIG.guard, patrolConstraints[i] || null);
     scene.entities.guards.add(guard);
     created.push(guard);
   }

@@ -40,10 +40,10 @@ export const GAME_CONFIG = {
 
   // Размеры сущностей
   sizes: {
-    wizard: 16,    // радиус круга
-    citizen: 14,
-    guard: 18,
-    towerRadius: 50,
+    wizard: 22,    // увеличены под новый масштаб архитектуры
+    citizen: 18,
+    guard: 22,
+    towerRadius: 140,
   },
 
   // Скорости волшебника (px/sec)
@@ -56,8 +56,8 @@ export const GAME_CONFIG = {
   // Скорости NPC (общие настройки блуждания)
   citizen: {
     speedWander: 60,
-    pauseMin: 800,    // ms
-    pauseMax: 2000,
+    pauseMin: 0,
+    pauseMax: 0,
     wanderRadius: 200,
     hpMax: 100,                  // дефолтное HP (используется для совместимости)
   },
@@ -93,7 +93,7 @@ export const GAME_CONFIG = {
     speedChase: 200,
     visionAngle: Math.PI / 3,   // 60° полный угол
     visionRange: 280,
-    captureRadius: 36,
+    captureRadius: 44,
     captureTime: 3000,         // ms
   },
 
@@ -104,7 +104,7 @@ export const GAME_CONFIG = {
     speedChase: 180,
     visionAngle: Math.PI / 3,
     visionRange: 340,           // дальше стражника
-    captureRadius: 36,
+    captureRadius: 44,
     captureTime: 3000,
     seesThroughSneak: true,
   },
@@ -116,7 +116,7 @@ export const GAME_CONFIG = {
     speedChase: 160,
     visionAngle: Math.PI / 4,   // 45° — узкий конус
     visionRange: 380,
-    captureRadius: 36,
+    captureRadius: 44,
     captureTime: 3000,
     interruptsRangedSpells: true,
   },
@@ -124,7 +124,8 @@ export const GAME_CONFIG = {
   // Поимка девушки
   capture: {
     castTime: 5000,            // ms
-    castRadius: 40,            // дистанция, чтоб начать каст
+    castRadius: 40,            // fallback для старых/невидимых спрайтов
+    castGap: 10,               // допустимый зазор между видимыми спрайтами
     bagSize: 5,
   },
 
@@ -192,12 +193,12 @@ export const GAME_CONFIG = {
     // Священник появляется на уровне 1 (со 2-й ночи).
     // Маг — на уровне 2 (с 3-й ночи).
     effects: {
-      0: { guards: 1, priests: 0, mages: 0, patrolPairs: false, dawnSpeedMul: 1.0,  guardSpeedMul: 0.85 },
-      1: { guards: 2, priests: 1, mages: 0, patrolPairs: false, dawnSpeedMul: 1.0,  guardSpeedMul: 1.0  },
-      2: { guards: 2, priests: 1, mages: 1, patrolPairs: false, dawnSpeedMul: 1.0,  guardSpeedMul: 1.0  },
-      3: { guards: 3, priests: 1, mages: 1, patrolPairs: false, dawnSpeedMul: 1.05, guardSpeedMul: 1.1  },
-      4: { guards: 4, priests: 1, mages: 1, patrolPairs: true,  dawnSpeedMul: 1.1,  guardSpeedMul: 1.15 },
-      5: { guards: 5, priests: 2, mages: 2, patrolPairs: true,  dawnSpeedMul: 1.3,  guardSpeedMul: 1.25 },
+      0: { guards: 5, priests: 0, mages: 0, patrolPairs: false, dawnSpeedMul: 1.0,  guardSpeedMul: 0.85 },
+      1: { guards: 5, priests: 1, mages: 0, patrolPairs: false, dawnSpeedMul: 1.0,  guardSpeedMul: 1.0  },
+      2: { guards: 5, priests: 1, mages: 1, patrolPairs: false, dawnSpeedMul: 1.0,  guardSpeedMul: 1.0  },
+      3: { guards: 6, priests: 1, mages: 1, patrolPairs: false, dawnSpeedMul: 1.05, guardSpeedMul: 1.1  },
+      4: { guards: 7, priests: 1, mages: 1, patrolPairs: true,  dawnSpeedMul: 1.1,  guardSpeedMul: 1.15 },
+      5: { guards: 8, priests: 2, mages: 2, patrolPairs: true,  dawnSpeedMul: 1.3,  guardSpeedMul: 1.25 },
     },
   },
 
@@ -246,16 +247,58 @@ export const GAME_CONFIG = {
   // ----- Ингредиенты (GDD §4.8) -----
   // 6 типов; ключ используется как идентификатор в инвентаре gameState.ingredients.
   ingredients: {
-    salt:        { label: 'Соль',           short: 'Сол', color: 0xfafafa, glow: 0xffffff },
-    moonstone:   { label: 'Лунный камень',  short: 'Лун', color: 0xa5b4fc, glow: 0xc7d2fe },
-    willow:      { label: 'Ветка вербы',    short: 'Вер', color: 0x84cc16, glow: 0xa3e635 },
-    batBlood:    { label: 'Кровь летучей мыши', short: 'Кр', color: 0x991b1b, glow: 0xef4444 },
-    blackCandle: { label: 'Чёрная свеча',   short: 'Свч', color: 0x1f2937, glow: 0x6b7280 },
-    mercury:     { label: 'Ртуть',          short: 'Рт',  color: 0xc0c0c0, glow: 0xe5e7eb },
+    salt: {
+      label: 'Соль',
+      short: 'Сол',
+      color: 0xfafafa,
+      glow: 0xffffff,
+      textureKey: 'ingredient-salt',
+      icon: 'assets/ingredients/salt.webp',
+    },
+    moonstone: {
+      label: 'Лунный камень',
+      short: 'Лун',
+      color: 0xa5b4fc,
+      glow: 0xc7d2fe,
+      textureKey: 'ingredient-moonstone',
+      icon: 'assets/ingredients/moonstone.webp',
+    },
+    willow: {
+      label: 'Ветка вербы',
+      short: 'Вер',
+      color: 0x84cc16,
+      glow: 0xa3e635,
+      textureKey: 'ingredient-willow',
+      icon: 'assets/ingredients/willow.webp',
+    },
+    batBlood: {
+      label: 'Кровь летучей мыши',
+      short: 'Кр',
+      color: 0x991b1b,
+      glow: 0xef4444,
+      textureKey: 'ingredient-bat-blood',
+      icon: 'assets/ingredients/bat-blood.webp',
+    },
+    blackCandle: {
+      label: 'Чёрная свеча',
+      short: 'Свч',
+      color: 0x1f2937,
+      glow: 0x6b7280,
+      textureKey: 'ingredient-black-candle',
+      icon: 'assets/ingredients/black-candle.webp',
+    },
+    mercury: {
+      label: 'Ртуть',
+      short: 'Рт',
+      color: 0xc0c0c0,
+      glow: 0xe5e7eb,
+      textureKey: 'ingredient-mercury',
+      icon: 'assets/ingredients/mercury.webp',
+    },
   },
 
   ingredientPickup: {
-    autoPickupRadius: 30,     // px — автоподбор при прохождении
+    autoPickupRadius: 56,     // fallback; основная зона равна спрайту игрока
     minSpacing: 200,          // мин дистанция между двумя при спавне
   },
 

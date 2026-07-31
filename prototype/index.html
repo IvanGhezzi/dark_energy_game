@@ -3,13 +3,31 @@
 <head>
   <meta charset="UTF-8" />
   <title>Тёмный Призыв — Прототип</title>
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=craft-compact-headers" />
   <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+  <script>
+    if (window.location.protocol === 'file:') {
+      document.documentElement.classList.add('file-protocol');
+      document.addEventListener('DOMContentLoaded', function () {
+        document.body.classList.add('file-protocol');
+      });
+    }
+  </script>
 </head>
 <body>
   <div id="app">
-    <div id="game-container"></div>
-    <div id="hud-overlay"></div>
+    <div id="game-frame">
+      <div id="game-container"></div>
+      <div id="hud-overlay"></div>
+      <div id="file-protocol-warning">
+        <div class="file-warning-panel">
+          <div class="file-warning-title">Нужен локальный сервер</div>
+          <div class="file-warning-text">
+            Открой игру через http://127.0.0.1:8765, а не напрямую как файл.
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
   <script type="module" src="js/main.js"></script>
 </body>

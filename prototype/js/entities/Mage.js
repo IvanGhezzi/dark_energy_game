@@ -71,7 +71,7 @@ export class Mage extends Guard {
     // Подпись (под кругом, на той же позиции, что и у стражника).
     this._label = scene.add.text(0, r + 6, 'Mage', {
       fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '11px',
+      fontSize: '13px',
       color: '#67e8f9',
     }).setOrigin(0.5, 0);
     this.add(this._label);

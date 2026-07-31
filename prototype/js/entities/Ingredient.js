@@ -1,6 +1,6 @@
 // ===== Ingredient — собираемый ингредиент в городе (Этап 3) =====
-// Контейнер с двумя кругами (тело + ореол), мини-подписью и
-// бесконечным пульсом ореола, чтобы был заметен издалека.
+// Контейнер с нарисованной иконкой и пульсирующим ореолом, чтобы
+// ингредиент был заметен издалека. Подписей на карте нет.
 // Без физики — подбор реализован в CityScene.update через простую
 // проверку дистанции до волшебника (config.ingredientPickup.autoPickupRadius).
 //
@@ -29,31 +29,17 @@ export class Ingredient extends Phaser.GameObjects.Container {
     const glowColor = (cfg && cfg.glow) || 0xffffff;
     this._glow = scene.add.graphics();
     this._glow.fillStyle(glowColor, 1);
-    this._glow.fillCircle(0, 0, 16);
+    this._glow.fillCircle(0, 0, 21);
     this._glow.setAlpha(0.3);
     this.add(this._glow);
 
-    // ----- Основное тело (круг, поверх ореола) -----
-    const bodyColor = (cfg && cfg.color) || 0xffffff;
-    this._body = scene.add.graphics();
-    this._body.fillStyle(bodyColor, 1);
-    this._body.fillCircle(0, 0, 10);
-    // Тонкая обводка цветом ореола — для чёткого контура.
-    this._body.lineStyle(1, glowColor, 0.9);
-    this._body.strokeCircle(0, 0, 10);
-    this.add(this._body);
-
-    // ----- Подпись «short» (например, «Сол») -----
-    const shortText = (cfg && cfg.short) || key;
-    this._label = scene.add.text(0, 18, shortText, {
-      fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '10px',
-      color: '#cfc8e0',           // светло-серый
-    }).setOrigin(0.5, 0);
-    this.add(this._label);
+    // ----- Нарисованная иконка (без подписи) -----
+    this._icon = scene.add.image(0, 0, cfg.textureKey);
+    this._icon.setDisplaySize(44, 44);
+    this.add(this._icon);
 
     // ----- Размер контейнера и слой -----
-    this.setSize(32, 32);
+    this.setSize(44, 44);
     this.setDepth(0);
 
     // ----- Пульс ореола: alpha 0.2 ↔ 0.5, ~1.5s, infinite -----
@@ -122,8 +108,8 @@ export class Ingredient extends Phaser.GameObjects.Container {
 // последнюю выборку (fallback, чтобы не зависнуть на «битой» конфигурации).
 export function spawnIngredients(scene, count) {
   const margin = 50;
-  const W = GAME_CONFIG.worldWidth;
-  const H = GAME_CONFIG.worldHeight;
+  const W = scene?.level?.width || GAME_CONFIG.worldWidth;
+  const H = scene?.level?.height || GAME_CONFIG.worldHeight;
   const tower = scene.towerPosition || { x: 0, y: 0 };
   const exclusion = GAME_CONFIG.sizes.towerRadius + 80;
   const exclusionSq = exclusion * exclusion;

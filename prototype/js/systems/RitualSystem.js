@@ -69,6 +69,12 @@ export class RitualSystem {
     // Скрыть подсказку-заглушку
     if (this.scene.ritualHint) this.scene.ritualHint.setVisible(false);
 
+    // Переключаем сигил на столе на «активный» — gold для базы, blood для крови.
+    if (this.scene.ritualCircleSprite) {
+      const tex = ritualType === 'blood' ? 'ritual_circle_blood' : 'ritual_circle_gold';
+      this.scene.ritualCircleSprite.setTexture(tex);
+    }
+
     // Построить UI
     this._buildUI(captive);
 
@@ -118,6 +124,11 @@ export class RitualSystem {
 
     // Показать заглушку обратно
     if (this.scene.ritualHint) this.scene.ritualHint.setVisible(true);
+
+    // Возвращаем idle-сигил на столе
+    if (this.scene.ritualCircleSprite) {
+      this.scene.ritualCircleSprite.setTexture('ritual_circle_idle');
+    }
 
     // Сброс состояния
     this.active = false;

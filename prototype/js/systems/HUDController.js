@@ -40,6 +40,7 @@ export class HUDController {
     this._dawnMul = (scene && scene._dawnSpeedMul) || 1.0;
 
     // ----- Построение панелей -----
+    this._buildCompass();
     this._buildBagPanel();
     this._buildAlarmPanel();
     this._buildTimerPanel();
@@ -156,6 +157,7 @@ export class HUDController {
       callback: () => {
         this._refreshTimer();
         this._refreshSpellTimers();
+        this._refreshCompass();
       },
     });
   }
@@ -192,6 +194,36 @@ export class HUDController {
   }
 
   // ===== Сборка панелей =====
+
+  _buildCompass() {
+    const compass = document.createElement('div');
+    compass.className = 'hud-compass';
+    compass.innerHTML = `
+      <div class="hud-compass-rune">N</div>
+      <div class="hud-compass-needle"></div>
+      <div class="hud-compass-core"></div>
+      <div class="hud-compass-distance">БАШНЯ</div>
+    `;
+    this.root.appendChild(compass);
+    this._compass = compass;
+    this._compassNeedle = compass.querySelector('.hud-compass-needle');
+    this._compassDistance = compass.querySelector('.hud-compass-distance');
+    this._refreshCompass();
+  }
+
+  _refreshCompass() {
+    if (!this._compassNeedle || !this.scene) return;
+    const wizard = this.scene.entities && this.scene.entities.wizard;
+    const tower = this.scene.towerPosition;
+    if (!wizard || !tower) return;
+    const dx = tower.x - wizard.x;
+    const dy = tower.y - wizard.y;
+    const degrees = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+    this._compassNeedle.style.transform = `translate(-50%, -88%) rotate(${degrees}deg)`;
+    if (this._compassDistance) {
+      this._compassDistance.textContent = `${Math.round(Math.hypot(dx, dy))} м`;
+    }
+  }
 
   _buildBagPanel() {
     const panel = document.createElement('div');

@@ -132,6 +132,15 @@ export class SpellTreeUI {
     // Клик на панели не должен закрывать модал — стопаем всплытие.
     panel.addEventListener('click', (e) => e.stopPropagation());
 
+    const decor = document.createElement('div');
+    decor.className = 'spell-tree-decor';
+    decor.innerHTML = `
+      <span class="spell-tree-decor-book"></span>
+      <span class="spell-tree-decor-pentagram"></span>
+      <span class="spell-tree-decor-divider"></span>
+    `;
+    panel.appendChild(decor);
+
     // ----- Заголовок + кнопка закрытия -----
     const header = document.createElement('div');
     header.className = 'spell-tree-header';
@@ -154,11 +163,11 @@ export class SpellTreeUI {
 
     const labCol = document.createElement('div');
     labCol.className = 'spell-tree-col';
-    labCol.innerHTML = '<div class="spell-tree-col-header">ЛАБОРАТОРИЯ · пассивные</div>';
+    labCol.innerHTML = '<div class="spell-tree-col-header lab">ЛАБОРАТОРИЯ · пассивные</div>';
 
     const cityCol = document.createElement('div');
     cityCol.className = 'spell-tree-col';
-    cityCol.innerHTML = '<div class="spell-tree-col-header">ГОРОД · активные (Q)</div>';
+    cityCol.innerHTML = '<div class="spell-tree-col-header city">ГОРОД · активные (Q)</div>';
 
     const allSpells = Object.values(GAME_CONFIG.spells);
     for (const spell of allSpells) {
@@ -185,9 +194,8 @@ export class SpellTreeUI {
     }
     const parts = keys.map((k) => {
       const cfg = GAME_CONFIG.ingredients[k];
-      const dotColor = '#' + (cfg.glow & 0xffffff).toString(16).padStart(6, '0');
       return `<span class="spell-tree-inv-item">
-        <span class="spell-tree-inv-dot" style="background:${dotColor}"></span>
+        <img class="spell-tree-inv-icon" src="${cfg.icon}" alt="" aria-hidden="true">
         ${inv[k]}× ${cfg.label}
       </span>`;
     });
@@ -232,18 +240,18 @@ export class SpellTreeUI {
       }
     }
 
-    // Для городских — кол-во зарядов.
-    let chargeBadgeHtml = '';
-    if (spell.category === 'city') {
-      const charges = gameState.cityCharges[spell.effect] || 0;
-      chargeBadgeHtml = `<span class="spell-status charges">Зарядов: ${charges}</span>`;
-    }
+    const cityCharges = spell.category === 'city'
+      ? (gameState.cityCharges[spell.effect] || 0)
+      : null;
+    const chargeInlineHtml = cityCharges !== null
+      ? `<span class="spell-card-title-charge">${cityCharges}</span>`
+      : '';
 
     // ---- Заголовок карточки ----
     const tagLabel = spell.category === 'lab' ? 'lab' : 'city';
     const headerHtml = `
       <div class="spell-card-header">
-        <span class="spell-card-title">${spell.label}</span>
+        <span class="spell-card-title">${spell.label}${chargeInlineHtml}</span>
         <span class="spell-card-tag ${spell.category}">${tagLabel}</span>
       </div>
       <div class="spell-card-desc">${spell.desc}</div>
@@ -255,9 +263,8 @@ export class SpellTreeUI {
       const have = gameState.ingredients[k] || 0;
       const cfg = GAME_CONFIG.ingredients[k];
       const cls = have >= need ? 'has' : 'lacks';
-      const dotColor = '#' + (cfg.glow & 0xffffff).toString(16).padStart(6, '0');
       return `<div class="spell-recipe-line ${cls}">
-        <span class="spell-recipe-dot" style="background:${dotColor}"></span>
+        <img class="spell-recipe-icon" src="${cfg.icon}" alt="" aria-hidden="true">
         <span class="spell-recipe-name">${cfg.label}</span>
         <span class="spell-recipe-amt">${have}/${need}</span>
       </div>`;
@@ -275,7 +282,7 @@ export class SpellTreeUI {
 
     if (isThisCrafting) {
       statusHtml = '<div class="spell-status-overlay">⏳ крафтится — готово к утру</div>';
-      actionsHtml = `<button class="spell-craft-btn" disabled>Создаётся…</button>`;
+      actionsHtml = `<button class="spell-craft-btn inprogress" disabled>Создаётся…</button>`;
     } else {
       const disabled = (!canAfford || isCrafting) ? 'disabled' : '';
       const btnText = isCrafting ? 'Слот занят' : (canAfford ? 'Создать' : 'Не хватает');
@@ -293,12 +300,17 @@ export class SpellTreeUI {
       }
     }
 
+    const badgesHtml = [learnedBadgeHtml].filter(Boolean).join('');
+    const leftMetaHtml = [badgesHtml, statusHtml].filter(Boolean).join('');
+
     card.innerHTML = `
-      ${headerHtml}
-      ${chargeBadgeHtml}
-      ${learnedBadgeHtml}
-      ${recipeHtml}
-      ${statusHtml}
+      <div class="spell-card-body">
+        <div class="spell-card-main">
+          ${headerHtml}
+          ${leftMetaHtml ? `<div class="spell-card-statuses">${leftMetaHtml}</div>` : ''}
+        </div>
+        ${recipeHtml}
+      </div>
       <div class="spell-card-actions">${actionsHtml}</div>
     `;
 

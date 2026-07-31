@@ -28,7 +28,41 @@ export class TowerScene extends Phaser.Scene {
   }
 
   preload() {
+    // ----- Ритуальный стол + сигилы -----
     this.load.image('ritual_table_base', 'assets/lab/ritual/ritual_table_base.png');
+    this.load.image('ritual_circle_idle',   'assets/lab/ritual/ritual_circle_idle.png');
+    this.load.image('ritual_circle_gold',   'assets/lab/ritual/ritual_circle_gold.png');
+    this.load.image('ritual_circle_blood',  'assets/lab/ritual/ritual_circle_blood.png');
+    this.load.image('ritual_circle_purple', 'assets/lab/ritual/ritual_circle_purple.png');
+    this.load.image('ritual_circle_copper', 'assets/lab/ritual/ritual_circle_copper.png');
+    this.load.image('ritual_circle_violet', 'assets/lab/ritual/ritual_circle_violet.png');
+
+    // ----- Клетки -----
+    this.load.image('cell_empty', 'assets/lab/cell/cell_empty.png');
+    this.load.image('cell_straw', 'assets/lab/cell/cell_straw.png');
+
+    // ----- Пленницы (4 типа × 3 состояния) -----
+    for (const t of ['youngWoman', 'commonWoman', 'oldWoman', 'nobleWoman']) {
+      for (const s of ['alive', 'hurt', 'dead']) {
+        this.load.image(`captive_${t}_${s}`, `assets/lab/captives/captive_${t}_${s}.png`);
+      }
+    }
+
+    // ----- Алтарь -----
+    this.load.image('altar_floor', 'assets/lab/altar/altar_floor.png');
+    this.load.image('altar_room',  'assets/lab/altar/altar_room.png');
+    this.load.image('essence_tube_empty', 'assets/lab/altar/essence_tube_empty.png');
+    this.load.image('essence_tube_full',  'assets/lab/altar/essence_tube_full.png');
+    this.load.image('summon_goddess_base', 'assets/lab/altar/generated/summon_goddess_new_base.png');
+    this.load.image('summon_goddess_lines', 'assets/lab/altar/generated/summon_goddess_new_lines.png');
+
+    // ----- UI: панели и кнопки -----
+    this.load.image('panel_long',  'assets/lab/ui/panel_long.png');
+    this.load.image('panel_short', 'assets/lab/ui/panel_short.png');
+    this.load.image('btn_dark', 'assets/lab/ui/btn_dark.png');
+    this.load.image('btn_gold', 'assets/lab/ui/btn_gold.png');
+    this.load.image('btn_red',  'assets/lab/ui/btn_red.png');
+    this.load.image('btn_x',    'assets/lab/ui/btn_x.png');
   }
 
   create() {
@@ -214,6 +248,13 @@ export class TowerScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(GAME_CONFIG.labColors.bgWall, 1);
     g.fillRect(0, 0, VIEW_W, 70);
+
+    // Каменные панели по горизонтали: tileSprite растягивает asset_06
+    // (288×78) по всей ширине верхней полосы.
+    this.add.tileSprite(VIEW_W / 2, 35, VIEW_W, 70, 'panel_long')
+      .setOrigin(0.5)
+      .setAlpha(0.9);
+
     g.lineStyle(1, 0x3a2f55, 1);
     g.lineBetween(0, 70, VIEW_W, 70);
 
@@ -329,30 +370,104 @@ export class TowerScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(GAME_CONFIG.labColors.bgWall, 1);
     g.fillRect(areaX, areaY, areaW, areaH);
+    g.fillStyle(0x0d0a14, 0.28);
+    g.fillRect(areaX + 12, areaY + 12, areaW - 24, areaH - 24);
+    g.lineStyle(2, 0x2a1d21, 1);
+    g.strokeRect(areaX + 10, areaY + 10, areaW - 20, areaH - 20);
     g.lineStyle(1, 0x3a2f55, 1);
     g.lineBetween(areaX + areaW, areaY, areaX + areaW, areaY + areaH);
 
-    this.add.text(areaX + areaW / 2, areaY + 14, 'РИТУАЛЬНЫЙ СТОЛ', {
-      fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '14px',
-      color: '#fbbf24',
+    this.add.image(areaX + areaW / 2, areaY + 42, 'panel_long')
+      .setOrigin(0.5)
+      .setDisplaySize(areaW - 120, 52)
+      .setAlpha(0.92);
+
+    this.add.text(areaX + areaW / 2, areaY + 26, 'РИТУАЛЬНЫЙ СТОЛ', {
+      fontFamily: 'Cinzel, Georgia, serif',
+      fontSize: '23px',
+      color: '#d7c7f5',
       fontStyle: 'bold',
-      letterSpacing: 2,
+      letterSpacing: 1.2,
     }).setOrigin(0.5, 0);
 
-    // Декор — ритуальный стол (спрайт 280×280, r=130)
+    // Декоративная каменная арка, как в референсе.
     const cx = areaX + areaW / 2;
-    const cy = areaY + areaH / 2 + 10;
-    const tableR = 130;
+    const cy = areaY + areaH / 2 + 28;
+    const tableR = 196;
+    const arch = this.add.graphics();
+    arch.lineStyle(12, 0x2a1d21, 0.82);
+    arch.beginPath();
+    arch.arc(cx, cy + 8, tableR + 62, Math.PI * 1.04, Math.PI * 1.96, false);
+    arch.strokePath();
+    arch.lineStyle(4, 0x4a3a6e, 0.42);
+    arch.strokeCircle(cx, cy, tableR + 28);
 
-    this.add.image(cx, cy, 'ritual_table_base').setOrigin(0.5);
+    // Нарисованные золотые кольца, линии и руны поверх базового круга.
+    const ring = this.add.graphics();
+    ring.lineStyle(2, 0xd4af37, 0.72);
+    ring.strokeCircle(cx, cy, tableR);
+    ring.lineStyle(2, 0xd4af37, 0.56);
+    ring.strokeCircle(cx, cy, tableR - 26);
+    ring.lineStyle(1, 0xd4af37, 0.42);
+    ring.strokeCircle(cx, cy, tableR - 82);
+    ring.strokeCircle(cx, cy, tableR - 116);
+
+    const points = [];
+    for (let i = 0; i < 6; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 3;
+      points.push({
+        x: cx + Math.cos(a) * (tableR - 42),
+        y: cy + Math.sin(a) * (tableR - 42),
+      });
+    }
+    ring.lineStyle(2, 0xd4af37, 0.5);
+    for (let i = 0; i < points.length; i++) {
+      const p = points[i];
+      const q = points[(i + 2) % points.length];
+      ring.lineBetween(p.x, p.y, q.x, q.y);
+    }
+
+    const runes = ['ᚠ', 'ᚢ', 'ᚦ', 'ᚨ', 'ᚱ', 'ᚲ', 'ᚷ', 'ᚹ', 'ᚺ', 'ᚾ', 'ᛁ', 'ᛃ', 'ᛇ', 'ᛈ', 'ᛉ', 'ᛋ', 'ᛏ', 'ᛒ'];
+    for (let i = 0; i < runes.length; i++) {
+      const a = -Math.PI / 2 + i * (Math.PI * 2 / runes.length);
+      this.add.text(
+        cx + Math.cos(a) * (tableR - 13),
+        cy + Math.sin(a) * (tableR - 13),
+        runes[i],
+        {
+          fontFamily: 'Georgia, serif',
+          fontSize: '18px',
+          color: '#d4af37',
+          fontStyle: 'bold',
+        },
+      ).setOrigin(0.5).setRotation(a + Math.PI / 2);
+    }
+
+    this.add.image(cx, cy, 'ritual_table_base')
+      .setOrigin(0.5)
+      .setDisplaySize(tableR * 1.72, tableR * 1.72)
+      .setAlpha(0.88);
+
+    const topRing = this.add.graphics();
+    topRing.lineStyle(2, 0xd4af37, 0.64);
+    topRing.strokeCircle(cx, cy, tableR - 18);
+    topRing.lineStyle(1, 0xd4af37, 0.46);
+    topRing.strokeCircle(cx, cy, tableR - 58);
+    topRing.strokeCircle(cx, cy, tableR - 104);
+
+    // Идл-сигил по центру стола (asset_09, 171×171 → растягиваем под диаметр).
+    // Сохраняем ссылку, чтобы RitualSystem мог менять текстуру при активации.
+    this.ritualCircleSprite = this.add.image(cx, cy, 'ritual_circle_idle')
+      .setOrigin(0.5);
+    const targetCircleD = tableR * 1.18;
+    this.ritualCircleSprite.setDisplaySize(targetCircleD, targetCircleD);
 
     this.ritualTablePosition = { x: cx, y: cy, r: tableR };
 
     // Подсказка-заглушка (агент #12 заменит на UI ритуала)
     this.ritualHint = this.add.text(cx, cy, 'Выберите пленницу\nи нажмите «На ритуал»', {
       fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '14px',
+      fontSize: '13px',
       color: '#5a526e',
       align: 'center',
       fontStyle: 'italic',
@@ -378,40 +493,40 @@ export class TowerScene extends Phaser.Scene {
     const areaX = 880, areaY = 70, areaW = VIEW_W - 880, areaH = VIEW_H - 70 - 80;
 
     const g = this.add.graphics();
-    g.fillStyle(0x110d1c, 1);
+    g.fillStyle(0x080511, 1);
     g.fillRect(areaX, areaY, areaW, areaH);
 
-    this.add.text(areaX + areaW / 2, areaY + 14, 'АЛТАРЬ ПРИЗЫВА', {
-      fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '14px',
-      color: '#d4af37',
-      fontStyle: 'bold',
-      letterSpacing: 2,
-    }).setOrigin(0.5, 0);
+    const imageAspect = 720 / 1280;
+    const goddessBox = {
+      x: areaX + 22,
+      y: areaY + 12,
+      w: areaW - 44,
+      h: areaH - 24,
+    };
+    let goddessH = goddessBox.h;
+    let goddessW = goddessH * imageAspect;
+    if (goddessW > goddessBox.w) {
+      goddessW = goddessBox.w;
+      goddessH = goddessW / imageAspect;
+    }
+    const goddessX = goddessBox.x + goddessBox.w / 2;
+    const goddessY = goddessBox.y + goddessBox.h / 2;
+
+    this.add.image(goddessX, goddessY, 'summon_goddess_base')
+      .setOrigin(0.5)
+      .setDisplaySize(goddessW, goddessH);
 
     this.altarPosition = {
-      x: areaX + areaW / 2,
+      x: goddessX,
       y: areaY + areaH / 2,
-      w: areaW - 40,
-      h: areaH - 60,
+      w: areaW,
+      h: areaH,
+      useGoddessEssence: true,
+      goddessX,
+      goddessY,
+      goddessW,
+      goddessH,
     };
-
-    // Декоративный круг — задача #12 наполнит прогрессом и кнопкой
-    const cx = this.altarPosition.x;
-    const cy = this.altarPosition.y - 40;
-    const ag = this.add.graphics();
-    ag.lineStyle(2, GAME_CONFIG.labColors.altar, 0.7);
-    ag.strokeCircle(cx, cy, 70);
-    ag.lineStyle(1, GAME_CONFIG.labColors.altar, 0.3);
-    ag.strokeCircle(cx, cy, 56);
-    ag.strokeCircle(cx, cy, 42);
-
-    // Заглушка прогресса (задача #12 заменит)
-    this.add.text(cx, cy, '🜍', {
-      fontFamily: 'serif',
-      fontSize: '40px',
-      color: '#d4af37',
-    }).setOrigin(0.5);
   }
 
   // ===== Каркас: кнопка «На охоту» =====
@@ -420,23 +535,42 @@ export class TowerScene extends Phaser.Scene {
     const g = this.add.graphics();
     g.fillStyle(GAME_CONFIG.labColors.bgWall, 1);
     g.fillRect(0, barY, VIEW_W, 80);
+
+    // Каменная панель снизу (тайлим длинную панель).
+    this.add.tileSprite(VIEW_W / 2, barY + 40, VIEW_W, 80, 'panel_long')
+      .setOrigin(0.5)
+      .setAlpha(0.85);
+
     g.lineStyle(1, 0x3a2f55, 1);
     g.lineBetween(0, barY, VIEW_W, barY);
 
-    // Кнопка справа от центра
+    // Кнопка по центру: красная плашка (asset_34, 170×81) + текст поверх.
     const btnX = VIEW_W / 2;
     const btnY = barY + 40;
-    const btn = this.add.text(btnX, btnY, '→ ВЫЙТИ НА ОХОТУ', {
-      fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '20px',
-      color: '#ffffff',
-      backgroundColor: '#6d28d9',
-      padding: { x: 24, y: 14 },
-    }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    const btnSprite = this.add.image(btnX, btnY, 'btn_red')
+      .setOrigin(0.5)
+      .setDisplaySize(280, 56)
+      .setInteractive({ useHandCursor: true });
+    const btnText = this.add.text(btnX, btnY, '→ ВЫЙТИ НА ОХОТУ', {
+      fontFamily: 'Cinzel, Segoe UI, serif',
+      fontSize: '18px',
+      color: '#fef3c7',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
 
-    btn.on('pointerover', () => btn.setBackgroundColor('#8b5cf6'));
-    btn.on('pointerout', () => btn.setBackgroundColor('#6d28d9'));
-    btn.on('pointerdown', () => {
+    btnSprite.on('pointerover', () => {
+      btnSprite.setTint(0xffcc99);
+    });
+    btnSprite.on('pointerout', () => {
+      btnSprite.clearTint();
+    });
+    btnSprite.on('pointerdown', () => {
+      gameState.resetNight();
+      this.scene.start('CityScene');
+    });
+    // Чтобы клик по тексту тоже срабатывал
+    btnText.setInteractive({ useHandCursor: true });
+    btnText.on('pointerdown', () => {
       gameState.resetNight();
       this.scene.start('CityScene');
     });

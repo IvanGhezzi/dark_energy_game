@@ -15,6 +15,24 @@
 
 import { GAME_CONFIG } from '../config.js';
 
+const CITIZEN_SPRITES = {
+  woman: {
+    texturePrefix: 'townswoman',
+    animationPrefix: 'citizen-woman',
+    displaySize: 96 * 1.3,
+  },
+  man: {
+    texturePrefix: 'townsman',
+    animationPrefix: 'citizen-townsman',
+    displaySize: 112,
+  },
+  child: {
+    texturePrefix: 'child',
+    animationPrefix: 'citizen-child',
+    displaySize: 90,
+  },
+};
+
 export class Citizen extends Phaser.GameObjects.Container {
   constructor(scene, x, y, type = 'commonWoman') {
     super(scene, x, y);
@@ -35,14 +53,22 @@ export class Citizen extends Phaser.GameObjects.Container {
     this.state = 'wandering';
 
     // ----- Радиус по типу -----
-    let r = GAME_CONFIG.sizes.citizen;     // 14 по умолчанию
-    if (type === 'child') r = 10;
-    else if (type === 'nobleWoman') r = 16;
+    let r = GAME_CONFIG.sizes.citizen;
+    if (type === 'child') r = 13;
+    else if (type === 'nobleWoman') r = 21;
     this._radius = r;
+    this._pointAllowed = (px, py) =>
+      typeof this.scene?.isCitizenPositionAllowed !== 'function'
+      || this.scene.isCitizenPositionAllowed(this.type, px, py, this._radius + 3);
 
     // ----- Параметры блуждания (общие) -----
     this._target = null;                   // { x, y } следующая точка для wander
+    this._path = [];
+    this._pathIndex = 0;
     this._pauseUntil = 0;                  // ms (scene time), до этого момента стоим
+    this._progressCheckAt = 0;
+    this._lastProgressPos = { x, y };
+    this._lastObstacleRerouteAt = 0;
 
     // ----- Поля для свидетелей (мужчины/дети) -----
     this._witnessCheckAccum = 0;           // ms-аккумулятор для проверок раз в 500мс
@@ -56,6 +82,45 @@ export class Citizen extends Phaser.GameObjects.Container {
     this._body.fillCircle(0, 0, r);
     this.add(this._body);
 
+    // Каждый мирный тип использует свой комплект ходьбы в четырёх направлениях.
+    // Точка контейнера остаётся у ног, поэтому физика и дистанции не меняются.
+    this._walkSprite = null;
+    this._walkDirection = 'front';
+    this._spriteConfig = CITIZEN_SPRITES[this.kind] || null;
+    if (this._spriteConfig) {
+      this._body.setVisible(false);
+      if (this.kind === 'woman') {
+        const texture = `${this._spriteConfig.texturePrefix}-front-walking`;
+        this._castGlowSprite = scene.add.sprite(0, 0, texture, 0)
+          .setOrigin(0.5, 0.8)
+          .setDisplaySize(this._spriteConfig.displaySize + 14, this._spriteConfig.displaySize + 14)
+          .setTintFill(0xffffff)
+          .setAlpha(0.22)
+          .setVisible(false);
+        this.add(this._castGlowSprite);
+        this._castOutlineSprite = scene.add.sprite(0, 0, texture, 0)
+          .setOrigin(0.5, 0.8)
+          .setDisplaySize(this._spriteConfig.displaySize + 6, this._spriteConfig.displaySize + 6)
+          .setTintFill(0xffffff)
+          .setAlpha(0.92)
+          .setVisible(false);
+        this.add(this._castOutlineSprite);
+      }
+      this._walkSprite = scene.add.sprite(
+        0,
+        0,
+        `${this._spriteConfig.texturePrefix}-front-walking`,
+        0,
+      );
+      this._walkSprite.setOrigin(0.5, 0.8);
+      this._walkSprite.setDisplaySize(
+        this._spriteConfig.displaySize,
+        this._spriteConfig.displaySize,
+      );
+      this._walkSprite.play(this._walkAnimationKey());
+      this.add(this._walkSprite);
+    }
+
     // ----- Дополнительные маркеры по типу -----
     this._drawTypeMarker(scene, type, r);
 
@@ -67,7 +132,7 @@ export class Citizen extends Phaser.GameObjects.Container {
     // ----- Подпись типа под кругом -----
     this._label = scene.add.text(0, r + 6, this._labelText, {
       fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '11px',
+      fontSize: '13px',
       color: this._cssColor(this._color),
     }).setOrigin(0.5, 0);
     this.add(this._label);
@@ -80,7 +145,7 @@ export class Citizen extends Phaser.GameObjects.Container {
     scene.physics.add.existing(this);
     /** @type {Phaser.Physics.Arcade.Body} */
     const body = this.body;
-    body.setCircle(r, -r, -r);              // смещение, чтобы круг совпал с визуалом
+    body.setCircle(r, 0, -r);               // по X центрирован, по Y расположен над точкой ног
     body.setCollideWorldBounds(true);
 
     // Сразу выбираем первую точку, чтобы AI стартовал с движения.
@@ -93,8 +158,8 @@ export class Citizen extends Phaser.GameObjects.Container {
     const body = this.body;
     if (!body) return;
 
-    // ----- Только мужчины/дети: проверяем «видим ли каст» раз в 500мс -----
-    if (this.kind === 'man' || this.kind === 'child') {
+    // Любой свободный горожанин, включая других девушек, может заметить каст.
+    if (this.state === 'wandering') {
       this._witnessCheckAccum += delta;
       if (this._witnessCheckAccum >= this._witnessCheckInterval) {
         this._witnessCheckAccum = 0;
@@ -112,6 +177,10 @@ export class Citizen extends Phaser.GameObjects.Container {
       // Мужчина бежит к ближайшему стражнику.
       this._updateFlee(time, body);
     }
+
+    this._syncWalkAnimation(body);
+    this._syncCastOutlineFrame();
+    this._recoverIfStuck(time, body);
     // captured — тело уже отключено в capture(), update ничего не делает.
   }
 
@@ -125,6 +194,7 @@ export class Citizen extends Phaser.GameObjects.Container {
       this._drawCharmHalo();
       this._charmHalo.setVisible(true);
       if (this.body) this.body.setVelocity(0, 0);
+      this._syncWalkAnimation(this.body);
     } else {
       this.state = 'wandering';
       this._charmHalo.clear();
@@ -147,59 +217,148 @@ export class Citizen extends Phaser.GameObjects.Container {
     }
   }
 
+  getInteractionBounds(padding = 0) {
+    if (!this._walkSprite || typeof this._walkSprite.getBounds !== 'function') {
+      const r = this._radius + padding;
+      return new Phaser.Geom.Rectangle(this.x - r, this.y - r, r * 2, r * 2);
+    }
+    const b = this._walkSprite.getBounds();
+    return new Phaser.Geom.Rectangle(
+      b.x - padding,
+      b.y - padding,
+      b.width + padding * 2,
+      b.height + padding * 2,
+    );
+  }
+
+  setCastProximity(isNear) {
+    const visible = !!isNear && this.kind === 'woman'
+      && this.state === 'wandering' && this.visible;
+    if (this._castGlowSprite) this._castGlowSprite.setVisible(visible);
+    if (this._castOutlineSprite) this._castOutlineSprite.setVisible(visible);
+  }
+
+  handleObstacleCollision() {
+    const now = this.scene?.time?.now || 0;
+    if (now - this._lastObstacleRerouteAt < 180) return;
+    this._lastObstacleRerouteAt = now;
+    this._pickNewTarget(true);
+  }
+
   // ===== Внутренние утилиты =====
 
+  _syncWalkAnimation(body) {
+    if (!this._walkSprite || !body) return;
+
+    const vx = body.velocity.x;
+    const vy = body.velocity.y;
+    const absX = Math.abs(vx);
+    const absY = Math.abs(vy);
+    const movingState = this.state === 'wandering'
+      || this.state === 'fleeing'
+      || this.state === 'witnessed';
+    const isWalking = movingState && (absX > 0.5 || absY > 0.5);
+
+    if (isWalking) {
+      if (absX > absY) {
+        this._walkDirection = vx < 0 ? 'left' : 'right';
+      } else {
+        this._walkDirection = vy < 0 ? 'back' : 'front';
+      }
+
+      this._walkSprite.play(this._walkAnimationKey(), true);
+    } else if (this._walkSprite.anims.isPlaying) {
+      this._walkSprite.stop();
+    }
+  }
+
+  _walkAnimationKey() {
+    return `${this._spriteConfig.animationPrefix}-${this._walkDirection}-walking`;
+  }
+
+  _syncCastOutlineFrame() {
+    if (!this._walkSprite) return;
+    for (const outline of [this._castGlowSprite, this._castOutlineSprite]) {
+      if (!outline) continue;
+      if (outline.texture.key !== this._walkSprite.texture.key) {
+        outline.setTexture(this._walkSprite.texture.key);
+      }
+      outline.setFrame(this._walkSprite.frame.name);
+    }
+  }
+
+  _recoverIfStuck(time, body) {
+    if (this.state !== 'wandering') {
+      this._progressCheckAt = time + 600;
+      this._lastProgressPos = { x: this.x, y: this.y };
+      return;
+    }
+    if (time < this._progressCheckAt) return;
+    const moved = Phaser.Math.Distance.Between(
+      this.x, this.y, this._lastProgressPos.x, this._lastProgressPos.y,
+    );
+    this._lastProgressPos = { x: this.x, y: this.y };
+    this._progressCheckAt = time + 600;
+    if (moved < 5) {
+      body.setVelocity(0, 0);
+      this._pickNewTarget(true);
+    }
+  }
+
   _updateWander(time, body) {
-    // На паузе стоим.
-    if (time < this._pauseUntil) {
-      body.setVelocity(0, 0);
-      return;
+    // За один кадр пропускаем уже достигнутые узлы и сразу начинаем
+    // движение к следующему — состояния wandering с нулевой скоростью нет.
+    let waypoint = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!this._target || !this._path.length || this._pathIndex >= this._path.length) {
+        this._pickNewTarget(attempt > 0);
+      }
+      waypoint = this._path[this._pathIndex];
+      if (!waypoint) continue;
+      if (Phaser.Math.Distance.Between(this.x, this.y, waypoint.x, waypoint.y) >= 12) break;
+      this._pathIndex++;
+      waypoint = null;
     }
-
-    // Если цели нет — выберем.
-    if (!this._target) {
-      this._pickNewTarget();
-    }
-
-    const dx = this._target.x - this.x;
-    const dy = this._target.y - this.y;
-    const dist = Math.hypot(dx, dy);
-
-    // Прибыли — встаём на паузу и сбрасываем цель.
-    if (dist < 10) {
-      body.setVelocity(0, 0);
-      const cfg = GAME_CONFIG.citizen;
-      this._pauseUntil = time + Phaser.Math.Between(cfg.pauseMin, cfg.pauseMax);
-      this._target = null;
-      return;
+    if (!waypoint) {
+      const emergency = this.scene.findSafeRoamStep?.(
+        this.x, this.y, Math.max(2, this._radius * 0.25), true, this._pointAllowed,
+      );
+      if (!emergency) {
+        body.setVelocity(this._speed, 0);
+        return;
+      }
+      this._target = emergency;
+      this._path = [emergency];
+      this._pathIndex = 0;
+      waypoint = emergency;
     }
 
     // Идём к цели на типовой скорости.
+    const dx = waypoint.x - this.x;
+    const dy = waypoint.y - this.y;
+    const dist = Math.hypot(dx, dy);
     const speed = this._speed;
     const inv = 1 / dist;
     body.setVelocity(dx * inv * speed, dy * inv * speed);
   }
 
-  _pickNewTarget() {
+  _pickNewTarget(forceDifferent = false) {
     const cfg = GAME_CONFIG.citizen;
     const radius = cfg.wanderRadius;
     const margin = 50;
-    const W = GAME_CONFIG.worldWidth;
-    const H = GAME_CONFIG.worldHeight;
     const scene = this.scene;
+    const W = scene?.level?.width || GAME_CONFIG.worldWidth;
+    const H = scene?.level?.height || GAME_CONFIG.worldHeight;
 
-    // ----- До 6 попыток выбрать точку, не попадающую в переулок -----
-    // GDD: горожане избегают тёмных переулков. Ограничиваем число
-    // ре-роллов, чтобы не уходить в дорогие циклы; если не повезло —
-    // принимаем последнюю выборку (fallback).
-    let tx = this.x;
-    let ty = this.y;
-    const maxAttempts = 6;       // первая попытка + 5 ре-роллов
+    let chosenTarget = null;
+    let chosenPath = null;
+    const maxAttempts = 36;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const angle = Math.random() * Math.PI * 2;
-      const dist = Math.random() * radius;
-      tx = this.x + Math.cos(angle) * dist;
-      ty = this.y + Math.sin(angle) * dist;
+      const minDistance = forceDifferent ? radius * 0.55 : radius * 0.25;
+      const dist = minDistance + Math.random() * (radius - minDistance);
+      let tx = this.x + Math.cos(angle) * dist;
+      let ty = this.y + Math.sin(angle) * dist;
 
       // Зажимаем в границах мира с отступом в 50px от краёв.
       tx = Phaser.Math.Clamp(tx, margin, W - margin);
@@ -209,11 +368,32 @@ export class Citizen extends Phaser.GameObjects.Container {
       if (!scene) break;
       const inAlley = typeof scene.isInAlley === 'function' && scene.isInAlley(tx, ty);
       const inBldg  = typeof scene.isInBuilding === 'function' && scene.isInBuilding(tx, ty, 4);
-      if (!inAlley && !inBldg) break;
-      // Иначе — ре-ролл (последняя итерация всё равно примет результат).
+      if (inAlley || inBldg || !this._pointAllowed(tx, ty)) continue;
+      const path = typeof scene.findNavigationPath === 'function'
+        ? scene.findNavigationPath(
+          this.x, this.y, tx, ty, this._radius + 3, true, this._pointAllowed,
+        )
+        : [{ x: tx, y: ty }];
+      if (path.length) {
+        chosenTarget = { x: tx, y: ty };
+        chosenPath = path;
+        break;
+      }
     }
 
-    this._target = { x: tx, y: ty };
+    if (!chosenPath && typeof scene.findSafeRoamStep === 'function') {
+      const step = scene.findSafeRoamStep(
+        this.x, this.y, this._radius + 2, true, this._pointAllowed,
+      );
+      if (step) {
+        chosenTarget = step;
+        chosenPath = [step];
+      }
+    }
+    if (!chosenPath) return;
+    this._target = chosenTarget;
+    this._path = chosenPath;
+    this._pathIndex = 0;
   }
 
   _drawCharmHalo() {
@@ -244,10 +424,6 @@ export class Citizen extends Phaser.GameObjects.Container {
       g.fillPath();
       g.lineStyle(1, 0x7a4f00, 0.9);
       g.strokeTriangle(-r * 0.5, -r * 0.7, 0, -r * 1.15, r * 0.5, -r * 0.7);
-    } else if (type === 'man') {
-      // Тонкая вертикальная линия через круг — «трость».
-      g.lineStyle(2, 0x1e3a8a, 0.9);
-      g.lineBetween(0, -r, 0, r);
     }
     // youngWoman / commonWoman / child — без маркера.
     this.add(g);
@@ -276,29 +452,21 @@ export class Citizen extends Phaser.GameObjects.Container {
     // Радиус заметности зависит от типа: ребёнок «любопытнее».
     const radius = this.kind === 'child' ? 400 : 320;
     if (distSq > radius * radius) return;
+    if (typeof scene.hasLineOfSight === 'function'
+        && !scene.hasLineOfSight(this.x, this.y, wizard.x, wizard.y)) return;
 
-    if (this.kind === 'child') {
-      // Ребёнок — просто сообщает событие, состояние не меняет.
-      if (!this._reportedThisCast) {
-        this._reportedThisCast = true;
-        scene.events.emit('child-spotted-wizard', {
-          childId: this.type + '-' + Math.floor(this.x) + ',' + Math.floor(this.y),
-          x: this.x, y: this.y,
-        });
-      }
-      return;
-    }
+    if (this._reportedThisCast) return;
 
-    // Мужчина: переходит к свидетелю → бегству к ближайшему стражнику.
-    if (this.kind === 'man') {
-      const guard = this._findClosestGuard();
-      if (!guard) return;
-      this._fleeTargetGuard = guard;
-      this.state = 'fleeing';
-      this._showWitnessMarker();
-      // Уведомление в HUD «Тебя заметил горожанин!»
-      this.scene.events.emit('witness-spotted', { x: this.x, y: this.y });
-    }
+    // Крик свидетеля сразу оповещает весь гарнизон. Сам горожанин не
+    // прокладывает путь к патрулю и продолжает обычное движение.
+    this._reportedThisCast = true;
+    this._showWitnessMarker();
+    scene.time.delayedCall(1500, () => this._hideWitnessMarker());
+    scene.events.emit('witness-spotted', { x: this.x, y: this.y, kind: this.kind });
+    scene.events.emit('witness-reported', {
+      witnessId: this.type + '-' + Math.floor(this.x) + ',' + Math.floor(this.y),
+      x: this.x, y: this.y,
+    });
   }
 
   // ===== Маркер свидетеля: красный «!» над головой =====
@@ -401,18 +569,19 @@ export class Citizen extends Phaser.GameObjects.Container {
 // ===== Утилита: расселить N жителей по городу =====
 // Распределение по типам — из GAME_CONFIG.citizenSpawnWeights (взвешенный рандом).
 // Точку выбираем случайно в границах мира, избегая зону башни И переулки.
-// До 30 попыток на спавн; иначе — берём последнюю выборку.
+// Дворянки создаются отдельно, чтобы на каждой загрузке карты они точно были
+// в zone_nobles. Остальные жители не появляются и не гуляют в этой зоне.
 export function spawnCitizens(scene, count) {
   const margin = 50;
-  const W = GAME_CONFIG.worldWidth;
-  const H = GAME_CONFIG.worldHeight;
+  const W = scene?.level?.width || GAME_CONFIG.worldWidth;
+  const H = scene?.level?.height || GAME_CONFIG.worldHeight;
   const tower = scene.towerPosition;
   const exclusion = GAME_CONFIG.sizes.towerRadius + 80;
   const exclusionSq = exclusion * exclusion;
 
   // ----- Заранее заготавливаем кумулятивные веса для рулетки -----
   const weights = GAME_CONFIG.citizenSpawnWeights;
-  const keys = Object.keys(weights);
+  const keys = Object.keys(weights).filter((key) => key !== 'nobleWoman');
   let total = 0;
   const cumulative = [];
   for (const k of keys) {
@@ -421,19 +590,26 @@ export function spawnCitizens(scene, count) {
   }
 
   const created = [];
+  const nobleCount = Math.min(
+    count,
+    Math.max(0, Number(scene?.level?.spawns?.nobleCitizens) || 0),
+  );
   for (let i = 0; i < count; i++) {
     // ----- Тип по взвешенному рандому -----
-    const r = Math.random() * total;
-    let typeKey = keys[keys.length - 1];
-    for (let j = 0; j < cumulative.length; j++) {
-      if (r <= cumulative[j]) { typeKey = keys[j]; break; }
+    let typeKey = 'nobleWoman';
+    if (i >= nobleCount) {
+      const r = Math.random() * total;
+      typeKey = keys[keys.length - 1];
+      for (let j = 0; j < cumulative.length; j++) {
+        if (r <= cumulative[j]) { typeKey = keys[j]; break; }
+      }
     }
 
     // ----- Точка спавна -----
-    let x = 0, y = 0;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      x = Phaser.Math.Between(margin, W - margin);
-      y = Phaser.Math.Between(margin, H - margin);
+    let spawnPoint = null;
+    for (let attempt = 0; attempt < 500; attempt++) {
+      const x = Phaser.Math.Between(margin, W - margin);
+      const y = Phaser.Math.Between(margin, H - margin);
 
       // Не в зоне башни.
       const dx = x - tower.x;
@@ -443,12 +619,18 @@ export function spawnCitizens(scene, count) {
       // Не в переулке.
       if (typeof scene.isInAlley === 'function' && scene.isInAlley(x, y)) continue;
       // Не в здании-препятствии.
-      if (typeof scene.isInBuilding === 'function' && scene.isInBuilding(x, y, 12)) continue;
+      if (typeof scene.isInBuilding === 'function' && scene.isInBuilding(x, y, 28)) continue;
+      if (typeof scene.isCitizenPositionAllowed === 'function'
+          && !scene.isCitizenPositionAllowed(typeKey, x, y, 28)) continue;
 
+      spawnPoint = { x, y };
       break;
     }
+    // Никогда не используем последнюю невалидную выборку: если свободной точки
+    // нет, NPC лучше пропустить, чем создать внутри здания.
+    if (!spawnPoint) continue;
 
-    const citizen = new Citizen(scene, x, y, typeKey);
+    const citizen = new Citizen(scene, spawnPoint.x, spawnPoint.y, typeKey);
     scene.entities.citizens.add(citizen);
     created.push(citizen);
   }

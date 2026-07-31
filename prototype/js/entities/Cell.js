@@ -26,7 +26,22 @@ export class Cell extends Phaser.GameObjects.Container {
     this._w = w;
     this._h = h;
 
-    // ----- Слой графики (фон, рамка, прутья, hp-бар) -----
+    // ----- Фоновый ассет клетки (asset_07/08, растянуты под слот) -----
+    // Помещаем ниже всех элементов — сверху всё ещё рисуем рамку и прутья,
+    // чтобы интерфейс оставался читаемым поверх программерского декора.
+    this._bgImage = scene.add.image(w / 2, h / 2, 'cell_empty')
+      .setOrigin(0.5)
+      .setDisplaySize(w, h);
+    this.add(this._bgImage);
+
+    // ----- Спрайт пленницы (создаём один раз; меняем текстуру по состоянию) -----
+    // Размер подбирается в _refreshCaptiveSprite() с учётом аспекта картинки.
+    this._captiveSprite = scene.add.image(w / 2, h - 6, 'captive_commonWoman_alive')
+      .setOrigin(0.5, 1)
+      .setVisible(false);
+    this.add(this._captiveSprite);
+
+    // ----- Слой графики (рамка, прутья, hp-бар) -----
     this._gfx = scene.add.graphics();
     this.add(this._gfx);
 
@@ -62,24 +77,20 @@ export class Cell extends Phaser.GameObjects.Container {
     this.add(this._emptyText);
 
     // ----- Кнопка удаления (правый верх): убить пленницу освободив клетку -----
-    this._deleteBtn = scene.add.text(w - 4, 4, '✕', {
-      fontFamily: 'Segoe UI, sans-serif',
-      fontSize: '13px',
-      color: '#7f1d1d',
-      fontStyle: 'bold',
-      backgroundColor: 'transparent',
-      padding: { x: 4, y: 1 },
-    }).setOrigin(1, 0);
+    // Используем графическую X-плашку (asset_35, 81×77 → ~16×16).
+    this._deleteBtn = scene.add.image(w - 10, 10, 'btn_x')
+      .setOrigin(0.5)
+      .setDisplaySize(18, 18);
     this.add(this._deleteBtn);
     this._deleteBtn.setInteractive({ useHandCursor: true });
     this._deleteBtn.on('pointerover', () => {
       if (this._deleteBtn.input && this._deleteBtn.input.enabled) {
-        this._deleteBtn.setColor('#ef4444');
+        this._deleteBtn.setTint(0xff6b6b);
       }
     });
     this._deleteBtn.on('pointerout', () => {
       if (this._deleteBtn.input && this._deleteBtn.input.enabled) {
-        this._deleteBtn.setColor('#7f1d1d');
+        this._deleteBtn.clearTint();
       }
     });
     this._deleteBtn.on('pointerdown', () => {
@@ -154,16 +165,19 @@ export class Cell extends Phaser.GameObjects.Container {
     const g = this._gfx;
     g.clear();
 
-    // ----- Фон + рамка -----
-    const bgColor = captive ? colors.cellOccupied : colors.cellEmpty;
-    g.fillStyle(bgColor, 1);
-    g.fillRect(0, 0, w, h);
-    g.lineStyle(2, colors.cellBars, 1);
+    // ----- Фоновый ассет: пустая клетка vs клетка с соломой -----
+    if (this._bgImage) {
+      this._bgImage.setTexture(captive ? 'cell_straw' : 'cell_empty');
+      this._bgImage.setDisplaySize(w, h);
+    }
+
+    // ----- Рамка поверх изображения (тонкая, чтоб подчеркнуть слот) -----
+    g.lineStyle(2, colors.cellBars, 0.85);
     g.strokeRect(0, 0, w, h);
 
-    // ----- Декор: тонкие вертикальные «прутья» -----
+    // ----- Декор: тонкие вертикальные «прутья» (полупрозрачные) -----
     const barCount = 4;
-    g.lineStyle(1, colors.cellBars, 0.3);
+    g.lineStyle(1, colors.cellBars, 0.18);
     for (let i = 1; i <= barCount; i++) {
       const bx = (w / (barCount + 1)) * i;
       g.lineBetween(bx, 4, bx, h - 4);
@@ -176,6 +190,7 @@ export class Cell extends Phaser.GameObjects.Container {
       this._statusText.setVisible(false);
       this._emptyText.setVisible(true);
       this._setRitualButtonState('hidden');
+      if (this._captiveSprite) this._captiveSprite.setVisible(false);
       if (this._deleteBtn) {
         this._deleteBtn.setVisible(false);
         this._deleteBtn.disableInteractive();
@@ -192,6 +207,9 @@ export class Cell extends Phaser.GameObjects.Container {
       this._deleteBtn.setVisible(true);
       this._deleteBtn.setInteractive({ useHandCursor: true });
     }
+
+    // ----- Спрайт пленницы: тип (по captive.type) + состояние (alive/hurt/dead) -----
+    this._refreshCaptiveSprite(captive);
 
     this._titleText.setText(`#${captive.id}`);
     this._hpText.setText(`${Math.ceil(captive.hp)}/${captive.hpMax}`);
@@ -245,6 +263,57 @@ export class Cell extends Phaser.GameObjects.Container {
   }
 
   // ===== Внутренние утилиты =====
+
+  // Подбираем текстуру пленницы: тип определяет «платье», hp/state — позу.
+  // Если ассет для типа отсутствует (например, type='woman' из старого сейва) —
+  // фоллбэчимся на commonWoman.
+  _refreshCaptiveSprite(captive) {
+    if (!this._captiveSprite) return;
+    const w = this._w;
+    const h = this._h;
+
+    const validTypes = ['youngWoman', 'commonWoman', 'oldWoman', 'nobleWoman'];
+    const type = validTypes.includes(captive.type) ? captive.type : 'commonWoman';
+
+    // Состояние: dead (если ушла в state='dead' или hp=0), hurt (<40% hp), alive
+    let pose = 'alive';
+    if (captive.state === 'dead' || captive.hp <= 0) {
+      pose = 'dead';
+    } else if (captive.hp / captive.hpMax < 0.4) {
+      pose = 'hurt';
+    }
+
+    const key = `captive_${type}_${pose}`;
+    if (this.scene.textures && this.scene.textures.exists(key)) {
+      this._captiveSprite.setTexture(key);
+    }
+
+    // Размеры: целевой высоту делаем ~70% высоты клетки;
+    // ширину масштабируем пропорционально аспекту исходной картинки.
+    const tex = this._captiveSprite.texture && this._captiveSprite.texture.getSourceImage
+      ? this._captiveSprite.texture.getSourceImage()
+      : null;
+    const srcW = (tex && tex.width)  || 84;
+    const srcH = (tex && tex.height) || 133;
+
+    // Сначала пробуем по высоте (h - 32, чтобы освободить место под hp-бар сверху).
+    let targetH = Math.min(h - 32, h * 0.72);
+    let targetW = srcW * (targetH / srcH);
+    // Если по ширине не влезает (особенно для лежачих поз "dead"), уменьшаем.
+    const maxW = w - 14;
+    if (targetW > maxW) {
+      targetW = maxW;
+      targetH = srcH * (targetW / srcW);
+    }
+
+    // Позиционирование: вплотную к нижней рамке клетки.
+    this._captiveSprite.setPosition(w / 2, h - 3);
+    this._captiveSprite.setDisplaySize(targetW, targetH);
+    this._captiveSprite.setVisible(true);
+
+    // Лежачие позы (dead) обычно шире чем выше — сместим вертикально к низу,
+    // и поставим origin по нижней середине, что уже сделано в конструкторе.
+  }
 
   _setRitualButtonState(state) {
     if (state === 'hidden') {
